@@ -1,4 +1,5 @@
 import { Component, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Icon from './icons.jsx';
 
 // Small shared component kit so every page looks the same.
 
@@ -54,6 +55,25 @@ export function Field({ label, error, hint, children }) {
       {children}
       {message ? <small className="error-text">{message}</small> : hint ? <small className="muted">{hint}</small> : null}
     </label>
+  );
+}
+
+export function PasswordInput({ className = '', ...props }) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <div className="password-wrap">
+      <input {...props} type={visible ? 'text' : 'password'} className={`password-input ${className}`.trim()} />
+      <button
+        type="button"
+        className="password-toggle"
+        onClick={() => setVisible((v) => !v)}
+        aria-label={visible ? 'Hide password' : 'Show password'}
+        aria-pressed={visible}
+        title={visible ? 'Hide password' : 'Show password'}
+      >
+        <Icon name={visible ? 'eyeOff' : 'eye'} size={17} />
+      </button>
+    </div>
   );
 }
 

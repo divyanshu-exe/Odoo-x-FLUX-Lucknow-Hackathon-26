@@ -126,9 +126,9 @@ export default function EnrolPage() {
               {eligibility.needsMedicalCertificate && ' 40 or older: medical certificate (Form 1A) needed, LL test at the RTO.'}
             </Alert>
           )}
-          <Field label="Address (as on ID proof)" error={submit.fields.address}><textarea rows={2} value={form.address} onChange={set('address')} /></Field>
+          <Field label="Address (as on ID proof)" error={submit.fields.address}><textarea rows={2} value={form.address} onChange={set('address')} placeholder="House no., street, area, city, PIN code" /></Field>
           {form.courseCode === 'REFRESHER' && (
-            <Field label="Driving licence number" error={submit.fields.dlNumber} hint="e.g. MH1220110012345"><input value={form.dlNumber} onChange={set('dlNumber')} /></Field>
+            <Field label="Driving licence number" error={submit.fields.dlNumber} hint="e.g. MH1220110012345"><input value={form.dlNumber} onChange={set('dlNumber')} placeholder="e.g. MH1220110012345" /></Field>
           )}
           <label className="check"><input type="checkbox" checked={form.wantsWomanInstructor} onChange={set('wantsWomanInstructor')} /> Wants a woman instructor</label>
         </Card>
@@ -136,8 +136,8 @@ export default function EnrolPage() {
         <Card title="Parent or guardian">
           <p className="muted small">Required under 18. Optional otherwise (for example, the parent paying the fees).</p>
           <div className="form-grid">
-            <Field label="Name" error={submit.fields.guardian}><input value={form.guardian.fullName} onChange={setGuardian('fullName')} /></Field>
-            <Field label="Mobile"><input value={form.guardian.phone} onChange={setGuardian('phone')} inputMode="tel" /></Field>
+            <Field label="Name" error={submit.fields.guardian}><input value={form.guardian.fullName} onChange={setGuardian('fullName')} placeholder="Parent or guardian full name" /></Field>
+            <Field label="Mobile"><input value={form.guardian.phone} onChange={setGuardian('phone')} placeholder="10-digit mobile number" inputMode="tel" /></Field>
             <Field label="Relation">
               <select value={form.guardian.relation} onChange={setGuardian('relation')}>
                 {['FATHER', 'MOTHER', 'GUARDIAN', 'SPOUSE', 'OTHER'].map((r) => <option key={r} value={r}>{label(r)}</option>)}

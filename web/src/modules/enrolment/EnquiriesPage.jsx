@@ -97,8 +97,8 @@ function NewEnquiryForm({ onCreated }) {
         }}
       >
         <div className="form-grid">
-          <Field label="Name" error={create.fields.fullName}><input value={form.fullName} onChange={set('fullName')} autoComplete="off" /></Field>
-          <Field label="Mobile" error={create.fields.phone} hint="10 digits, +91 optional"><input value={form.phone} onChange={set('phone')} inputMode="tel" autoComplete="off" /></Field>
+          <Field label="Name" error={create.fields.fullName}><input value={form.fullName} onChange={set('fullName')} placeholder="e.g. Aditi Deshmukh" autoComplete="off" /></Field>
+          <Field label="Mobile" error={create.fields.phone} hint="10 digits, +91 optional"><input value={form.phone} onChange={set('phone')} placeholder="e.g. 9822012345" inputMode="tel" autoComplete="off" /></Field>
           <Field label="Came via">
             <select value={form.source} onChange={set('source')}>
               {['CALL', 'MISSED_CALL', 'WALK_IN', 'WHATSAPP', 'WEB', 'REFERRAL'].map((s) => <option key={s} value={s}>{label(s)}</option>)}
@@ -129,7 +129,7 @@ function NewEnquiryForm({ onCreated }) {
           <label className="check"><input type="checkbox" checked={form.wantsWomanInstructor} onChange={set('wantsWomanInstructor')} /> Asks for a woman instructor</label>
         </div>
         {form.hasLl && (
-          <Field label="Learner's licence number" error={create.fields.llNumber}><input value={form.llNumber} onChange={set('llNumber')} /></Field>
+          <Field label="Learner's licence number" error={create.fields.llNumber}><input value={form.llNumber} onChange={set('llNumber')} placeholder="e.g. MH12 20260012345" /></Field>
         )}
         <Field label="Notes"><textarea rows={2} value={form.notes} onChange={set('notes')} placeholder="e.g. nervous, wants a trial lesson first" /></Field>
         <ErrorBox error={create.error} />
