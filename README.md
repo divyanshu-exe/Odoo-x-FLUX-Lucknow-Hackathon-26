@@ -50,7 +50,7 @@ server/
   db/migrations/020_enrolment_billing   B: enquiries, consent, signed forms, GST invoices, payments
   db/migrations/030_progress_licence    C: skills, ratings, question bank, mock tests, licence cases + guard trigger
   db/migrations/040_fleet_dashboard     D: vehicle papers, services, fuel, checks, incidents, trips, fines
-  db/migrations/050_performance.sql     shared: lookup indexes, per-learner balance views
+  db/migrations/060_performance.sql     shared: lookup indexes, per-learner balance views
   src/modules/scheduling   A    src/modules/enrolment   B
   src/modules/progress     C    src/modules/fleet       D
 web/src/modules/<same names>    the pages for each module (each page is its own lazy-loaded chunk)
