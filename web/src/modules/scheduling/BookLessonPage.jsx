@@ -9,14 +9,34 @@ export default function BookLessonPage() {
   const [date, setDate] = useState(addDays(todayIST(), 1));
   const [pickup, setPickup] = useState(false);
   const [allowDark, setAllowDark] = useState(false);
+  const [instructorId, setInstructorId] = useState('');
   const [slots, setSlots] = useState(null);
   const [notice, setNotice] = useState(null);
   const learners = useAsync(() => api.get('/scheduling/learners', { q }), [q]);
+  const instructors = useAsync(() => api.get('/scheduling/instructors'), []);
   const lessons = useAsync(() => (learner ? api.get(`/learners/${learner.id}/lessons`) : Promise.resolve(null)), [learner?.id]);
-  const find = useSubmit(async () => setSlots(await api.get('/availability', { learnerId: learner.id, date, pickup })));
+  const selectedInstructorId = instructorId ? Number(instructorId) : undefined;
+  const find = useSubmit(async () =>
+    setSlots(await api.get('/availability', { learnerId: learner.id, date, pickup, instructorId: selectedInstructorId }))
+  );
+  const savePreferred = useSubmit(async () => {
+    const updated = await api.patch(`/scheduling/learners/${learner.id}/preferred-instructor`, {
+      instructorId: selectedInstructorId ?? null,
+    });
+    setLearner((prev) => (prev ? { ...prev, preferred_instructor_id: updated.preferred_instructor_id } : prev));
+    setNotice({ tone: 'success', text: selectedInstructorId ? 'Preferred instructor saved.' : 'Preferred instructor cleared.' });
+    learners.reload();
+  });
   const book = useSubmit(async (slot, confirmExtraCharge = false) => {
     try {
-      const r = await api.post('/lessons', { learnerId: learner.id, startsAt: slot.starts_at, pickup, allowDark, confirmExtraCharge });
+      const r = await api.post('/lessons', {
+        learnerId: learner.id,
+        startsAt: slot.starts_at,
+        pickup,
+        allowDark,
+        confirmExtraCharge,
+        instructorId: selectedInstructorId,
+      });
       setNotice({ tone: 'success', text: `Booked ${label(r.kind)} lesson at ${time(r.lesson.starts_at)} with ${r.lesson.instructor_name} in ${r.lesson.vehicle_code}. SMS queued.` });
       setSlots(null);
       lessons.reload();
@@ -52,7 +72,16 @@ export default function BookLessonPage() {
                   <table>
                     <tbody>
                       {list.map((l) => (
-                        <tr key={l.id} className={learner?.id === l.id ? 'highlight' : ''} onClick={() => { setLearner(l); setSlots(null); }} style={{ cursor: 'pointer' }}>
+                        <tr
+                          key={l.id}
+                          className={learner?.id === l.id ? 'highlight' : ''}
+                          onClick={() => {
+                            setLearner(l);
+                            setInstructorId(l.preferred_instructor_id ? String(l.preferred_instructor_id) : '');
+                            setSlots(null);
+                          }}
+                          style={{ cursor: 'pointer' }}
+                        >
                           <td><strong>{l.full_name}</strong><br /><span className="muted small">{l.phone}</span></td>
                           <td>{l.course_name ?? <Badge>No course</Badge>}</td>
                           <td className="right">{l.lessons_included ? `${l.used}/${l.lessons_included} used` : ''}</td>
@@ -86,10 +115,38 @@ export default function BookLessonPage() {
                 <Field label="Date">
                   <input type="date" value={date} min={todayIST()} onChange={(e) => setDate(e.target.value)} />
                 </Field>
+                <Field label="Instructor">
+                  <div className="row">
+                    <select
+                      value={instructorId}
+                      onChange={(e) => {
+                        setInstructorId(e.target.value);
+                        setSlots(null);
+                      }}
+                    >
+                      <option value="">Any available (usual first)</option>
+                      {(instructors.data ?? [])
+                        .filter((i) => !learner.vehicle_kind || i.vehicle_kinds.includes(learner.vehicle_kind))
+                        .filter((i) => !learner.wants_woman_instructor || i.gender === 'F')
+                        .map((i) => (
+                          <option key={i.id} value={i.id}>{i.name}</option>
+                        ))}
+                    </select>
+                    <Button
+                      variant="ghost"
+                      small
+                      busy={savePreferred.busy}
+                      disabled={String(learner.preferred_instructor_id ?? '') === instructorId}
+                      onClick={() => savePreferred.submit()}
+                    >
+                      Save default
+                    </Button>
+                  </div>
+                </Field>
                 <label className="check"><input type="checkbox" checked={pickup} onChange={(e) => setPickup(e.target.checked)} /> Home pick-up</label>
                 <label className="check"><input type="checkbox" checked={allowDark} onChange={(e) => setAllowDark(e.target.checked)} /> Staff override: allow dark slots</label>
               </div>
-              <ErrorBox error={find.error} />
+              <ErrorBox error={find.error ?? savePreferred.error} />
               <Button busy={find.busy} onClick={() => find.submit()}>Find free slots</Button>
             </div>
           )}
