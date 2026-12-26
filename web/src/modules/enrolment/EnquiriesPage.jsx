@@ -1,0 +1,183 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { api } from '../../api.js';
+import { addDays, dateTime, istIso, label, todayIST } from '../../format.js';
+import { Alert, Badge, Button, Card, Empty, ErrorBox, Field, Loading, Page, useAsync, useSubmit } from '../../ui.jsx';
+
+const EMPTY = {
+  fullName: '', phone: '', lang: 'en', source: 'CALL', vehicleWanted: 'CAR', hasLl: false, llNumber: '',
+  preferredTime: 'MORNING', pickupNeeded: false, wantsWomanInstructor: false, notes: '',
+};
+const STAGE_TONE = { NEW: 'info', CONTACTED: 'neutral', TRIAL_BOOKED: 'info', TRIAL_DONE: 'success', ENROLLED: 'success', LOST: 'danger' };
+
+const waLink = (phone, text) => `https://wa.me/91${phone}?text=${encodeURIComponent(text)}`;
+
+export default function EnquiriesPage() {
+  const navigate = useNavigate();
+  const [form, setForm] = useState(EMPTY);
+  const [filter, setFilter] = useState('open');
+  const [notice, setNotice] = useState(null);
+  const [trialFor, setTrialFor] = useState(null);
+  const list = useAsync(() => api.get('/enquiries', filter === 'overdue' ? { overdue: true } : {}), [filter]);
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
+
+  const create = useSubmit(async () => {
+    const body = { ...form, llNumber: form.hasLl ? form.llNumber : undefined, notes: form.notes || undefined };
+    const e = await api.post('/enquiries', body);
+    setNotice({ tone: 'success', text: `Enquiry E-${e.id} saved. Acknowledgement SMS queued. Follow up by ${dateTime(e.next_followup_at)}.` });
+    setForm(EMPTY);
+    list.reload();
+  });
+
+  async function update(e, patch, message) {
+    try {
+      await api.patch(`/enquiries/${e.id}`, patch);
+      setNotice({ tone: 'success', text: message });
+      list.reload();
+    } catch (err) {
+      setNotice({ tone: 'danger', text: err.message });
+    }
+  }
+
+  const shown = (list.data ?? []).filter((e) =>
+    filter === 'open' ? !['ENROLLED', 'LOST'].includes(e.stage) : filter === 'closed' ? ['ENROLLED', 'LOST'].includes(e.stage) : true
+  );
+
+  return (
+    <Page title="Enquiries" subtitle="Calls, missed calls, walk-ins and WhatsApp in one list. Nothing gets forgotten.">
+      {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
+      <Card title="New enquiry">
+        <div className="form-grid">
+          <Field label="Name" error={create.fields.fullName}><input value={form.fullName} onChange={set('fullName')} /></Field>
+          <Field label="Mobile" error={create.fields.phone} hint="10 digits, +91 optional"><input value={form.phone} onChange={set('phone')} inputMode="tel" /></Field>
+          <Field label="Came via">
+            <select value={form.source} onChange={set('source')}>
+              {['CALL', 'MISSED_CALL', 'WALK_IN', 'WHATSAPP', 'WEB', 'REFERRAL'].map((s) => <option key={s} value={s}>{label(s)}</option>)}
+            </select>
+          </Field>
+          <Field label="Wants to learn" error={create.fields.vehicleWanted}>
+            <select value={form.vehicleWanted} onChange={set('vehicleWanted')}>
+              <option value="CAR">Car</option>
+              <option value="SCOOTER">Scooter</option>
+            </select>
+          </Field>
+          <Field label="Preferred time">
+            <select value={form.preferredTime} onChange={set('preferredTime')}>
+              {['MORNING', 'AFTERNOON', 'EVENING'].map((s) => <option key={s} value={s}>{label(s)}</option>)}
+            </select>
+          </Field>
+          <Field label="SMS language">
+            <select value={form.lang} onChange={set('lang')}>
+              <option value="en">English</option>
+              <option value="mr">मराठी</option>
+              <option value="hi">हिंदी</option>
+            </select>
+          </Field>
+        </div>
+        <div className="row">
+          <label className="check"><input type="checkbox" checked={form.hasLl} onChange={set('hasLl')} /> Already has a learner's licence</label>
+          <label className="check"><input type="checkbox" checked={form.pickupNeeded} onChange={set('pickupNeeded')} /> Needs home pick-up</label>
+          <label className="check"><input type="checkbox" checked={form.wantsWomanInstructor} onChange={set('wantsWomanInstructor')} /> Asks for a woman instructor</label>
+        </div>
+        {form.hasLl && (
+          <Field label="Learner's licence number" error={create.fields.llNumber}><input value={form.llNumber} onChange={set('llNumber')} /></Field>
+        )}
+        <Field label="Notes"><textarea rows={2} value={form.notes} onChange={set('notes')} placeholder="e.g. nervous, wants a trial lesson first" /></Field>
+        <ErrorBox error={create.error} />
+        <div><Button busy={create.busy} onClick={() => create.submit()}>Save enquiry</Button></div>
+      </Card>
+
+      <Card
+        title="Follow-ups"
+        actions={
+          <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+            <option value="open">Open</option>
+            <option value="overdue">Overdue only</option>
+            <option value="closed">Enrolled or lost</option>
+            <option value="all">All</option>
+          </select>
+        }
+      >
+        <Loading state={list}>
+          {() =>
+            shown.length ? (
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Person</th><th>Via</th><th>Wants</th><th>Stage</th><th>Follow up</th><th>Actions</th></tr></thead>
+                  <tbody>
+                    {shown.map((e) => (
+                      <tr key={e.id} className={e.overdue ? 'highlight' : ''}>
+                        <td>
+                          <strong>{e.full_name}</strong><br />
+                          <a href={`tel:${e.phone}`}>{e.phone}</a>
+                          {e.notes && <div className="muted small">{e.notes}</div>}
+                        </td>
+                        <td>{label(e.source)}</td>
+                        <td>
+                          {e.vehicle_wanted ? label(e.vehicle_wanted) : '—'}
+                          {e.wants_woman_instructor && <div><Badge tone="info">Woman instructor</Badge></div>}
+                        </td>
+                        <td>
+                          <Badge tone={e.overdue ? 'danger' : STAGE_TONE[e.stage]}>{e.overdue ? 'Overdue' : label(e.stage)}</Badge>
+                          {e.trial_at && <div className="muted small">Trial {dateTime(e.trial_at)}</div>}
+                          {e.lost_reason && <div className="muted small">{e.lost_reason}</div>}
+                        </td>
+                        <td className="small">{['ENROLLED', 'LOST'].includes(e.stage) ? '—' : dateTime(e.next_followup_at)}</td>
+                        <td>
+                          {!['ENROLLED', 'LOST'].includes(e.stage) && (
+                            <div className="row">
+                              {e.stage === 'NEW' && (
+                                <Button small variant="ghost" onClick={() => update(e, { status: 'CONTACTED', nextFollowupAt: new Date(Date.now() + 86400000).toISOString() }, `${e.full_name} marked as contacted.`)}>
+                                  Called
+                                </Button>
+                              )}
+                              {['NEW', 'CONTACTED'].includes(e.stage) && (
+                                <Button small variant="secondary" onClick={() => setTrialFor(e)}>Book trial</Button>
+                              )}
+                              <Button small onClick={() => navigate(`/enrol/${e.id}`)}>Enrol</Button>
+                              <a className="btn btn-ghost btn-small" target="_blank" rel="noreferrer" href={waLink(e.phone, `Hello ${e.full_name.split(' ')[0]}, this is FirstGear Driving School. When can we call you about lessons?`)}>WhatsApp</a>
+                              <Button small variant="ghost" onClick={() => { const r = window.prompt('Why was this enquiry lost?'); if (r) update(e, { status: 'LOST', lostReason: r }, 'Marked as lost.'); }}>Lost</Button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <Empty>Nothing here.</Empty>
+            )
+          }
+        </Loading>
+      </Card>
+
+      {trialFor && <TrialForm enquiry={trialFor} onClose={() => setTrialFor(null)} onDone={(text) => { setNotice({ tone: 'success', text }); setTrialFor(null); list.reload(); }} />}
+    </Page>
+  );
+}
+
+function TrialForm({ enquiry, onClose, onDone }) {
+  const [date, setDate] = useState(addDays(todayIST(), 1));
+  const [timeOfDay, setTimeOfDay] = useState('17:00');
+  const [pickup, setPickup] = useState(enquiry.pickup_needed);
+  const book = useSubmit(async () => {
+    const r = await api.post(`/enquiries/${enquiry.id}/trial`, { startsAt: istIso(date, timeOfDay), pickup });
+    onDone(`Trial booked for ${enquiry.full_name}: ${dateTime(r.lesson.starts_at)} with ${r.lesson.instructor_name} in ${r.lesson.vehicle_code}.`);
+  });
+  const times = [];
+  for (let m = 6 * 60; m <= 19 * 60 + 15; m += 15) times.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
+  return (
+    <Card title={`Trial lesson for ${enquiry.full_name}`} actions={<Button variant="ghost" onClick={onClose}>Close</Button>}>
+      <div className="form-grid">
+        <Field label="Date"><input type="date" value={date} min={todayIST()} onChange={(e) => setDate(e.target.value)} /></Field>
+        <Field label="Time">
+          <select value={timeOfDay} onChange={(e) => setTimeOfDay(e.target.value)}>{times.map((t) => <option key={t}>{t}</option>)}</select>
+        </Field>
+        <label className="check"><input type="checkbox" checked={pickup} onChange={(e) => setPickup(e.target.checked)} /> Home pick-up</label>
+      </div>
+      <ErrorBox error={book.error} />
+      <div><Button busy={book.busy} onClick={() => book.submit()}>Book trial</Button></div>
+    </Card>
+  );
+}
