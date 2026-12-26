@@ -163,8 +163,9 @@ router.get('/public/dashboard/:token', async (req, res) => {
 });
 
 export const jobs = [
-  { name: 'enforce-papers', everyMinutes: 60, run: fleet.enforcePapers },
-  { name: 'httpsms-sender', everyMinutes: 1, run: outbox.sendQueued },
+  { name: 'enforce-papers', everyMinutes: 60, run: () => fleet.enforcePapers() },
+  // Only scheduled when an httpSMS phone is configured; otherwise staff send via WhatsApp.
+  { name: 'httpsms-sender', everyMinutes: 1, run: outbox.sendQueued, enabled: outbox.gatewayConfigured },
 ];
 
 export default router;

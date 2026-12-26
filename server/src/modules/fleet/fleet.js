@@ -36,10 +36,11 @@ export async function overview() {
      GROUP BY v.id, fuel.km_per_litre, fuel.km_90d
      ORDER BY v.kind, v.id`
   );
+  const serviceDueBy = addDays(todayIST(), 14);
   return rows.map((v) => ({
     ...v,
     documents: v.documents.map((d) => ({ ...d, status: d.daysLeft < 0 ? 'EXPIRED' : d.daysLeft <= 30 ? 'DUE_SOON' : 'OK' })),
-    serviceDue: v.next_service ? v.next_service.dueKm - v.odometer_km <= 500 || v.next_service.dueOn <= addDays(todayIST(), 14) : false,
+    serviceDue: v.next_service ? v.next_service.dueKm - v.odometer_km <= 500 || v.next_service.dueOn <= serviceDueBy : false,
     // breakdowns per 1,000 km over the last 90 days: shows which cars keep failing
     breakdownsPer1000Km: v.km_90d > 0 ? Number(((v.incidents_90d * 1000) / v.km_90d).toFixed(2)) : null,
   }));
@@ -134,16 +135,18 @@ export async function listIncidents() {
 }
 
 // Insurance and PUC: an expired paper blocks the vehicle (its lessons move to
-// other vehicles); renewing it releases the block.
-export async function enforcePapers() {
+// other vehicles); renewing it releases the block. Checks one vehicle when
+// vehicleId is given (after editing its papers), otherwise the whole fleet.
+export async function enforcePapers(vehicleId = null) {
   const { rows } = await query(
     `SELECT v.id,
             bool_or(d.kind = ANY ($1::text[]) AND d.valid_till < ${TODAY_IST}) AS expired,
             EXISTS (SELECT 1 FROM resource_hold h JOIN resource r ON r.id = h.resource_id
                     WHERE r.kind = 'VEHICLE' AND r.ref_id = v.id AND h.reason = 'PAPERS_EXPIRED' AND h.slot @> now()) AS blocked
      FROM vehicle v JOIN vehicle_document d ON d.vehicle_id = v.id
+     WHERE $2::bigint IS NULL OR v.id = $2
      GROUP BY v.id`,
-    [BLOCKING_PAPERS]
+    [BLOCKING_PAPERS, vehicleId]
   );
   let changed = 0;
   for (const v of rows) {
@@ -165,7 +168,7 @@ export async function saveDocument(vehicleId, kind, { number, validTill }) {
      RETURNING *`,
     [vehicleId, kind, number ?? null, validTill]
   );
-  await enforcePapers();
+  await enforcePapers(vehicleId);
   return rows[0];
 }
 

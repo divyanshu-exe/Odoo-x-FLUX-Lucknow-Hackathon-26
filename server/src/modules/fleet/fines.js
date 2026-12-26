@@ -1,6 +1,10 @@
 import { query, withTransaction } from '../../db.js';
 import { badRequest, notFound } from '../../errors.js';
 
+const smsDateParts = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+
 // Reads an e-challan SMS such as:
 // "e-challan MH12345678901234 issued for vehicle MH12AB1003 for Red light jumping
 //  on 24/12/2026 08:14. Fine amount Rs.500."
@@ -108,11 +112,7 @@ export async function sampleSms() {
   );
   if (!rows.length) return { text: '' };
   const t = new Date(rows[0].starts_at.getTime() + 20 * 60_000);
-  const p = Object.fromEntries(
-    new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-      .formatToParts(t)
-      .map((x) => [x.type, x.value])
-  );
+  const p = Object.fromEntries(smsDateParts.formatToParts(t).map((x) => [x.type, x.value]));
   const challan = `MH${String(t.getTime()).slice(-12)}`;
   return {
     text: `Dear Vehicle Owner, e-challan ${challan} issued for vehicle ${rows[0].reg_no} for Red light jumping on ${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}. Fine amount Rs.500. -CP-MAHPOL-S`,

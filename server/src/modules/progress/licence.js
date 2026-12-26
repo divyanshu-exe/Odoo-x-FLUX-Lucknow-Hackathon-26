@@ -1,6 +1,6 @@
 import { query, withTransaction } from '../../db.js';
 import { badRequest, conflict, notFound } from '../../errors.js';
-import { queueMessage } from '../../notify.js';
+import { queueMessage, queueMessages } from '../../notify.js';
 import { getSetting } from '../../settings.js';
 import { fmtDate, fmtTime } from '../../time.js';
 import { bookLesson, usualResources } from '../scheduling/service.js';
@@ -169,10 +169,13 @@ export async function sendExpiryAlerts() {
          AND NOT EXISTS (SELECT 1 FROM test_booking t WHERE t.licence_case_id = c.id AND t.result IS NULL AND t.slot_at > now())
        RETURNING c.ll_valid_till, p.phone, p.preferred_lang`
     );
-    for (const r of rows) {
-      const lang = EXPIRY_TEXT[r.preferred_lang] ? r.preferred_lang : 'en';
-      await queueMessage(db, { phone: r.phone, lang, template: 'll_expiry', body: EXPIRY_TEXT[lang](fmtDate(`${r.ll_valid_till}T12:00:00+05:30`)) });
-    }
+    await queueMessages(
+      db,
+      rows.map((r) => {
+        const lang = EXPIRY_TEXT[r.preferred_lang] ? r.preferred_lang : 'en';
+        return { phone: r.phone, lang, template: 'll_expiry', body: EXPIRY_TEXT[lang](fmtDate(`${r.ll_valid_till}T12:00:00+05:30`)) };
+      })
+    );
     return rows.length;
   });
 }

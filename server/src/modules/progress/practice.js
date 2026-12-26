@@ -46,18 +46,18 @@ export async function submitMock(attemptId, answers) {
       [attempt.question_ids]
     );
     const chosen = new Map(answers.map((a) => [a.questionId, a.chosenIdx]));
-    let score = 0;
-    const review = [];
-    for (const q of questions) {
-      const pick = chosen.has(q.id) ? chosen.get(q.id) : null;
-      const correct = pick === q.answer_idx;
-      if (correct) score++;
-      review.push({ questionId: q.id, category: q.category, text: q.text, options: q.options, chosenIdx: pick, answerIdx: q.answer_idx, correct });
-      await db.query(
-        'INSERT INTO attempt_answer (attempt_id, question_id, chosen_idx, correct) VALUES ($1, $2, $3, $4)',
-        [attemptId, q.id, pick, correct]
-      );
-    }
+    const review = questions.map((q) => {
+      const pick = chosen.get(q.id) ?? null;
+      return { questionId: q.id, category: q.category, text: q.text, options: q.options, chosenIdx: pick, answerIdx: q.answer_idx, correct: pick === q.answer_idx };
+    });
+    const score = review.filter((r) => r.correct).length;
+    // All 15 answers in one INSERT instead of 15 round trips.
+    await db.query(
+      `INSERT INTO attempt_answer (attempt_id, question_id, chosen_idx, correct)
+       SELECT $1, a.question_id, a.chosen_idx, a.correct
+       FROM unnest($2::int[], $3::smallint[], $4::boolean[]) AS a (question_id, chosen_idx, correct)`,
+      [attemptId, review.map((r) => r.questionId), review.map((r) => r.chosenIdx), review.map((r) => r.correct)]
+    );
     const passed = !timedOut && score >= PASS_MARK;
     await db.query(
       'UPDATE mock_attempt SET finished_at = now(), score = $2, passed = $3, timed_out = $4 WHERE id = $1',

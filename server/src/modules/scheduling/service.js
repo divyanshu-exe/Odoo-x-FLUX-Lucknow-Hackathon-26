@@ -1,8 +1,8 @@
 import { inTransaction, pool, query, withTransaction } from '../../db.js';
 import { badRequest, conflict, notFound } from '../../errors.js';
-import { queueMessage } from '../../notify.js';
+import { queueMessage, queueMessages } from '../../notify.js';
 import { getSchool, getSetting } from '../../settings.js';
-import { TZ, addDays, fmtTime, istDateTime, todayIST } from '../../time.js';
+import { addDays, fmtTime, hourIST, istDateTime, todayIST } from '../../time.js';
 import { bookedText, cancelledBySchoolText, movedText, reminderText } from './messages.js';
 
 const MINUTES = { CAR: 45, SCOOTER: 30, TEST_DAY: 180 };
@@ -405,6 +405,7 @@ export async function freeResource({ kind, refId, from, to, reason, note }, clie
 
     const moved = [];
     const cancelled = [];
+    const messages = [];
     for (const l of affected) {
       const legFrom = new Date(l.starts_at.getTime() - l.travel_before_min * 60_000);
       // Drop this lesson's hold on the resource we are freeing, then look for a replacement.
@@ -423,7 +424,7 @@ export async function freeResource({ kind, refId, from, to, reason, note }, clie
           [newRid, legFrom, l.ends_at, l.id]
         );
         const what = kind === 'INSTRUCTOR' ? `your instructor is now ${replacement.name}` : `you will drive ${replacement.code}`;
-        await queueMessage(db, { phone: l.phone, template: 'lesson_moved', body: movedText(l, what) });
+        messages.push({ phone: l.phone, template: 'lesson_moved', body: movedText(l, what) });
         moved.push({ lessonId: l.id, startsAt: l.starts_at, movedTo: replacement.name ?? replacement.code });
       } else {
         await db.query(
@@ -431,7 +432,7 @@ export async function freeResource({ kind, refId, from, to, reason, note }, clie
           [l.id]
         );
         await db.query('DELETE FROM resource_hold WHERE lesson_id = $1', [l.id]);
-        await queueMessage(db, { phone: l.phone, template: 'lesson_cancelled_school', body: cancelledBySchoolText(l) });
+        messages.push({ phone: l.phone, template: 'lesson_cancelled_school', body: cancelledBySchoolText(l) });
         cancelled.push({ lessonId: l.id, startsAt: l.starts_at });
       }
     }
@@ -440,6 +441,7 @@ export async function freeResource({ kind, refId, from, to, reason, note }, clie
       'INSERT INTO resource_hold (resource_id, slot, reason, note) VALUES ($1, tstzrange($2, $3), $4, $5)',
       [rid, from, to, reason, note ?? null]
     );
+    await queueMessages(db, messages);
     return { moved, cancelled };
   });
 }
@@ -455,29 +457,36 @@ export async function markInstructorUnavailable(instructorId, { date, reason, no
 
 // ---------------------------------------------------------------- reading
 
+// The instructor picked on the booking screen must teach this vehicle and suit the learner.
+async function checkChosenInstructor(ctx, instructorId, vehicleKind) {
+  const { rows: inst } = await pool.query(
+    `SELECT i.id, p.full_name AS name, i.gender, i.active, $2 = ANY (i.vehicle_kinds) AS teaches
+     FROM instructor i JOIN person p ON p.id = i.person_id WHERE i.id = $1`,
+    [instructorId, vehicleKind]
+  );
+  const chosen = inst[0];
+  if (!chosen || !chosen.active) throw notFound('Instructor');
+  if (!chosen.teaches) throw badRequest(`${chosen.name} does not teach on a ${vehicleKind.toLowerCase()}.`);
+  if (ctx.wants_woman_instructor && chosen.gender !== 'F') {
+    throw badRequest('This learner asked for a woman instructor.');
+  }
+}
+
 // Free slots for one learner on one day. Every 15 minutes from 6 AM to 8 PM we
 // look for a free instructor (right vehicle kind, woman if requested, on shift,
 // no overlapping hold incl. pick-up travel) and a free vehicle of that kind.
 export async function availability({ learnerId, date, pickup, vehicleKind, instructorId = null }) {
   const ctx = await loadLearner(pool, learnerId);
   const plan = planLesson(ctx, { kind: ctx.enrollment_id ? undefined : 'TRIAL', vehicleKind });
-  if (instructorId != null) {
-    const { rows: inst } = await pool.query(
-      `SELECT i.id, p.full_name AS name, i.gender, i.active, $2 = ANY (i.vehicle_kinds) AS teaches
-       FROM instructor i JOIN person p ON p.id = i.person_id WHERE i.id = $1`,
-      [instructorId, plan.vehicleKind]
-    );
-    const chosen = inst[0];
-    if (!chosen || !chosen.active) throw notFound('Instructor');
-    if (!chosen.teaches) throw badRequest(`${chosen.name} does not teach on a ${plan.vehicleKind.toLowerCase()}.`);
-    if (ctx.wants_woman_instructor && chosen.gender !== 'F') {
-      throw badRequest('This learner asked for a woman instructor.');
-    }
-  }
-  const travel = pickup ? await pickupTravelMinutes(ctx.pickup_lat, ctx.pickup_lng) : 0;
-  const usual = await usualResources(pool, ctx.id);
+  // These lookups do not depend on each other, so they share one round trip of waiting.
+  const [, travel, usual, beginner, day] = await Promise.all([
+    instructorId != null ? checkChosenInstructor(ctx, instructorId, plan.vehicleKind) : null,
+    pickup ? pickupTravelMinutes(ctx.pickup_lat, ctx.pickup_lng) : 0,
+    usualResources(pool, ctx.id),
+    isBeginner(ctx, plan.kind),
+    query('SELECT sunrise, sunset FROM daylight WHERE on_date = $1', [date]),
+  ]);
   const preferInstructor = instructorId ?? ctx.preferred_instructor_id ?? usual.instructor_id;
-  const beginner = await isBeginner(ctx, plan.kind);
 
   const { rows } = await query(
     `WITH slots AS (
@@ -524,7 +533,6 @@ export async function availability({ learnerId, date, pickup, vehicleKind, instr
     [date, plan.minutes, travel, plan.vehicleKind, ctx.wants_woman_instructor, preferInstructor, usual.vehicle_id, ctx.id, instructorId]
   );
 
-  const day = await query('SELECT sunrise, sunset FROM daylight WHERE on_date = $1', [date]);
   return {
     learner: { id: ctx.id, name: ctx.full_name, course: ctx.course_name, wantsWomanInstructor: ctx.wants_woman_instructor },
     kind: plan.kind,
@@ -659,8 +667,7 @@ export async function listInstructors() {
 
 // From 7 PM, queue a reminder for every lesson tomorrow (in the learner's language).
 export async function queueReminders({ force = false } = {}) {
-  const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' }).format(new Date()));
-  if (!force && hour < 19) return 0;
+  if (!force && hourIST() < 19) return 0;
   const tomorrow = addDays(todayIST(), 1);
   return withTransaction(async (db) => {
     const { rows } = await db.query(
@@ -673,9 +680,10 @@ export async function queueReminders({ force = false } = {}) {
        RETURNING l.starts_at, l.pickup, p.phone, p.preferred_lang, ip.full_name AS instructor_name, v.code AS vehicle_code`,
       [tomorrow]
     );
-    for (const r of rows) {
-      await queueMessage(db, { phone: r.phone, lang: r.preferred_lang, template: 'lesson_reminder', body: reminderText(r.preferred_lang, r) });
-    }
+    await queueMessages(
+      db,
+      rows.map((r) => ({ phone: r.phone, lang: r.preferred_lang, template: 'lesson_reminder', body: reminderText(r.preferred_lang, r) }))
+    );
     return rows.length;
   });
 }

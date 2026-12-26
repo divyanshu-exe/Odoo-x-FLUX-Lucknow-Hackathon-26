@@ -16,13 +16,15 @@ export async function markSent(messageId) {
   return rows[0] ?? null;
 }
 
+export const gatewayConfigured = () => Boolean(process.env.HTTPSMS_API_KEY && process.env.HTTPSMS_FROM);
+
 // Worker: sends queued messages through an Android phone running httpSMS
 // (https://httpsms.com, open source). Without HTTPSMS_API_KEY the messages stay
 // queued and staff send them with one click via WhatsApp (wa.me links).
 export async function sendQueued() {
+  if (!gatewayConfigured()) return 0;
   const apiKey = process.env.HTTPSMS_API_KEY;
   const from = process.env.HTTPSMS_FROM;
-  if (!apiKey || !from) return 0;
   const { rows } = await query(
     `SELECT * FROM message_outbox WHERE status = 'QUEUED' AND send_after <= now() ORDER BY send_after LIMIT 20`
   );

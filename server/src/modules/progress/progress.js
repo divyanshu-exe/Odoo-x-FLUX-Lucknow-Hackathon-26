@@ -34,8 +34,10 @@ export async function ratingSheet(lessonId) {
   );
   if (!rows.length) throw notFound('Lesson');
   const lesson = rows[0];
-  const progress = await learnerProgress(lesson.learner_id);
-  const current = await query('SELECT skill_id, rating FROM lesson_skill WHERE lesson_id = $1', [lessonId]);
+  const [progress, current] = await Promise.all([
+    learnerProgress(lesson.learner_id),
+    query('SELECT skill_id, rating FROM lesson_skill WHERE lesson_id = $1', [lessonId]),
+  ]);
   return { lesson, progress, currentRatings: current.rows };
 }
 
@@ -57,13 +59,15 @@ export async function rateLesson(lessonId, { ratings, note }) {
     if (valid.length !== new Set(skillIds).size) throw badRequest('Some skills do not belong to this vehicle type.');
 
     await db.query(`UPDATE lesson SET status = 'DONE' WHERE id = $1 AND status = 'BOOKED'`, [lessonId]);
-    for (const r of ratings) {
-      await db.query(
-        `INSERT INTO lesson_skill (lesson_id, skill_id, rating) VALUES ($1, $2, $3)
-         ON CONFLICT (lesson_id, skill_id) DO UPDATE SET rating = EXCLUDED.rating`,
-        [lessonId, r.skillId, r.rating]
-      );
-    }
+    // One upsert for all skills. A skill sent twice keeps its last rating, as
+    // before (a single INSERT ... ON CONFLICT cannot touch the same row twice).
+    const latest = new Map(ratings.map((r) => [r.skillId, r.rating]));
+    await db.query(
+      `INSERT INTO lesson_skill (lesson_id, skill_id, rating)
+       SELECT $1, r.skill_id, r.rating FROM unnest($2::int[], $3::smallint[]) AS r (skill_id, rating)
+       ON CONFLICT (lesson_id, skill_id) DO UPDATE SET rating = EXCLUDED.rating`,
+      [lessonId, [...latest.keys()], [...latest.values()]]
+    );
     if (note) {
       await db.query(
         `INSERT INTO lesson_note (lesson_id, note) VALUES ($1, $2)
@@ -80,33 +84,28 @@ export async function rateLesson(lessonId, { ratings, note }) {
 export async function learnerProgress(learnerId) {
   const ctx = await loadLearner(pool, learnerId);
   const kind = ctx.vehicle_kind ?? 'CAR';
-  const { rows: skills } = await query(
-    `SELECT s.id, s.code, s.name, s.on_rto_test, s.sort_order, last.rating, last.rated_on, cnt.n::int AS times_practised
-     FROM skill s
-     LEFT JOIN LATERAL (
-       SELECT ls.rating, l.starts_at AS rated_on
-       FROM lesson_skill ls JOIN lesson l ON l.id = ls.lesson_id
-       WHERE l.learner_id = $1 AND ls.skill_id = s.id
-       ORDER BY l.starts_at DESC LIMIT 1
-     ) last ON true
-     LEFT JOIN LATERAL (
-       SELECT count(*) AS n FROM lesson_skill ls JOIN lesson l ON l.id = ls.lesson_id
-       WHERE l.learner_id = $1 AND ls.skill_id = s.id
-     ) cnt ON true
-     WHERE s.vehicle_kind = $2
-     ORDER BY s.sort_order`,
-    [learnerId, kind]
-  );
-
-  // Next focus: weakest skills already started (RTO test items first on ties),
-  // then the next new skills in syllabus order.
-  const started = skills
-    .filter((s) => s.rating != null && s.rating < 4)
-    .sort((a, b) => a.rating - b.rating || Number(b.on_rto_test) - Number(a.on_rto_test) || a.sort_order - b.sort_order);
-  const notStarted = skills.filter((s) => s.rating == null);
-  const nextFocus = [...started, ...notStarted].slice(0, 3).map((s) => ({ id: s.id, name: s.name, rating: s.rating }));
-
-  const [notes, licence, nextLesson] = await Promise.all([
+  // Everything below only needs the learner to exist, so it runs in parallel.
+  const [{ rows: skills }, notes, licence, nextLesson, ll] = await Promise.all([
+    // One pass over this learner's ratings, grouped by skill: the latest
+    // rating, when it was given and how often the skill was practised.
+    query(
+      `WITH rated AS (
+         SELECT ls.skill_id,
+                (array_agg(ls.rating ORDER BY l.starts_at DESC))[1] AS rating,
+                max(l.starts_at) AS rated_on,
+                count(*)::int AS times_practised
+         FROM lesson l JOIN lesson_skill ls ON ls.lesson_id = l.id
+         WHERE l.learner_id = $1
+         GROUP BY ls.skill_id
+       )
+       SELECT s.id, s.code, s.name, s.on_rto_test, s.sort_order, r.rating, r.rated_on,
+              COALESCE(r.times_practised, 0) AS times_practised
+       FROM skill s
+       LEFT JOIN rated r ON r.skill_id = s.id
+       WHERE s.vehicle_kind = $2
+       ORDER BY s.sort_order`,
+      [learnerId, kind]
+    ),
     query(
       `SELECT n.note, n.written_at, l.starts_at, ip.full_name AS instructor_name
        FROM lesson_note n JOIN lesson l ON l.id = n.lesson_id
@@ -126,7 +125,16 @@ export async function learnerProgress(learnerId) {
        WHERE l.learner_id = $1 AND l.status = 'BOOKED' AND l.starts_at > now() ORDER BY l.starts_at LIMIT 1`,
       [learnerId]
     ),
+    llReadiness(learnerId),
   ]);
+
+  // Next focus: weakest skills already started (RTO test items first on ties),
+  // then the next new skills in syllabus order.
+  const started = skills
+    .filter((s) => s.rating != null && s.rating < 4)
+    .sort((a, b) => a.rating - b.rating || Number(b.on_rto_test) - Number(a.on_rto_test) || a.sort_order - b.sort_order);
+  const notStarted = skills.filter((s) => s.rating == null);
+  const nextFocus = [...started, ...notStarted].slice(0, 3).map((s) => ({ id: s.id, name: s.name, rating: s.rating }));
 
   const rtoSkills = skills.filter((s) => s.on_rto_test);
   return {
@@ -139,7 +147,7 @@ export async function learnerProgress(learnerId) {
     nextLesson: nextLesson.rows[0] ?? null,
     readiness: {
       dl: { ready: rtoSkills.every((s) => (s.rating ?? 0) >= 3), weak: rtoSkills.filter((s) => (s.rating ?? 0) < 3).map((s) => s.name) },
-      ll: await llReadiness(learnerId),
+      ll,
     },
   };
 }

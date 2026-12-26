@@ -17,12 +17,11 @@ export function splitGst(amountPaise, pricesIncludeGst) {
   return { taxable: amountPaise, cgst, sgst: cgst, total: amountPaise + 2 * cgst };
 }
 
+const yearMonthIST = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit' });
+
 // Indian financial year runs April to March: Dec 2026 -> "26-27".
 export function financialYear(date = new Date()) {
-  const [y, m] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit' })
-    .format(date)
-    .split('-')
-    .map(Number);
+  const [y, m] = yearMonthIST.format(date).split('-').map(Number);
   const start = m >= 4 ? y : y - 1;
   return `${String(start).slice(2)}-${String(start + 1).slice(2)}`;
 }

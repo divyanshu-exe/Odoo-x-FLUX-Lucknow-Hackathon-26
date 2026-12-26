@@ -14,14 +14,15 @@ export async function refreshDaylight() {
   if (!res.ok) throw new Error(`Open-Meteo returned ${res.status}`);
   const { daily } = await res.json();
 
-  for (let i = 0; i < daily.time.length; i++) {
-    // Open-Meteo gives local times like "2026-12-26T07:04"; add the IST offset.
-    await query(
-      `INSERT INTO daylight (on_date, sunrise, sunset, fetched_at)
-       VALUES ($1, $2, $3, now())
-       ON CONFLICT (on_date) DO UPDATE SET sunrise = EXCLUDED.sunrise, sunset = EXCLUDED.sunset, fetched_at = now()`,
-      [daily.time[i], `${daily.sunrise[i]}:00+05:30`, `${daily.sunset[i]}:00+05:30`]
-    );
-  }
+  // All days in one statement. Open-Meteo gives local times like
+  // "2026-12-26T07:04"; add the IST offset.
+  const ist = (local) => `${local}:00+05:30`;
+  await query(
+    `INSERT INTO daylight (on_date, sunrise, sunset, fetched_at)
+     SELECT d.on_date, d.sunrise, d.sunset, now()
+     FROM unnest($1::date[], $2::timestamptz[], $3::timestamptz[]) AS d (on_date, sunrise, sunset)
+     ON CONFLICT (on_date) DO UPDATE SET sunrise = EXCLUDED.sunrise, sunset = EXCLUDED.sunset, fetched_at = now()`,
+    [daily.time, daily.sunrise.map(ist), daily.sunset.map(ist)]
+  );
   return daily.time.length;
 }

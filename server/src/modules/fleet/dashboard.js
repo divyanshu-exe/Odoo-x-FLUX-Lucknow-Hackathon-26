@@ -27,7 +27,7 @@ export async function dashboard(period) {
     query(
       `SELECT il.kind, sum(il.amount_paise)::int AS paise
        FROM invoice_line il JOIN invoice i ON i.id = il.invoice_id
-       WHERE i.issued_at >= $1 AND i.issued_at < $2 GROUP BY il.kind ORDER BY paise DESC`,
+       WHERE i.issued_at >= $1 AND i.issued_at < $2 GROUP BY il.kind ORDER BY paise DESC, il.kind`,
       range
     ),
     query(
@@ -35,7 +35,7 @@ export async function dashboard(period) {
        FROM invoice_line il JOIN invoice i ON i.id = il.invoice_id
        JOIN enrollment e ON e.id = i.enrollment_id JOIN course c ON c.id = e.course_id
        WHERE il.kind <> 'GOVT_FEE' AND i.issued_at >= $1 AND i.issued_at < $2
-       GROUP BY c.name ORDER BY paise DESC`,
+       GROUP BY c.name ORDER BY paise DESC, c.name`,
       range
     ),
     query(
@@ -49,7 +49,7 @@ export async function dashboard(period) {
     ),
     query(
       `SELECT source, count(*)::int AS enquiries, count(*) FILTER (WHERE status = 'ENROLLED')::int AS enrolled
-       FROM enquiry WHERE created_at >= $1 AND created_at < $2 GROUP BY source ORDER BY enquiries DESC`,
+       FROM enquiry WHERE created_at >= $1 AND created_at < $2 GROUP BY source ORDER BY enquiries DESC, source`,
       range
     ),
     query(

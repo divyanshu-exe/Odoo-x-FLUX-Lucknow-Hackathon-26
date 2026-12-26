@@ -5,7 +5,8 @@ import { getSchool, getSetting } from '../../settings.js';
 import { fmtDateTime } from '../../time.js';
 import { SAC, financialYear, splitGst } from './gst.js';
 
-const rupees = (paise) => `₹${(paise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const inr = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const rupees = (paise) => `₹${inr.format(paise / 100)}`;
 
 // GST invoice numbers must be consecutive and unique within a financial year.
 // The upsert locks the counter row, so concurrent invoices queue up, and a
@@ -226,7 +227,7 @@ export async function dues() {
      JOIN person p ON p.id = ln.person_id
      WHERE b.due_paise > 0
      GROUP BY ln.id, p.full_name, p.phone
-     ORDER BY due_paise DESC`
+     ORDER BY due_paise DESC, p.full_name, ln.id`
   );
   return rows;
 }

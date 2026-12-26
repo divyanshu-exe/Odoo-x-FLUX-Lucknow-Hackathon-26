@@ -12,6 +12,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 // which keeps our Git merges conflict-free.
 export async function createApp() {
   const app = express();
+  app.disable('x-powered-by');
   app.use(express.json({ limit: '1mb' }));
   app.use('/api', attachUser);
 
@@ -31,10 +32,16 @@ export async function createApp() {
   app.use('/api', (req, res) => res.status(404).json({ error: `No API route for ${req.method} ${req.originalUrl}` }));
 
   // After `npm run build` in web/, the API also serves the React app.
+  // Vite gives every file in /assets a content hash in its name, so browsers may
+  // cache them for a year; a missing asset is a 404, not index.html. index.html
+  // itself is always revalidated, so a new build is picked up straight away.
   const webDist = path.join(here, '..', '..', 'web', 'dist');
   if (fs.existsSync(webDist)) {
-    app.use(express.static(webDist));
-    app.use((req, res, next) => (req.method === 'GET' ? res.sendFile('index.html', { root: webDist }) : next()));
+    app.use('/assets', express.static(path.join(webDist, 'assets'), { immutable: true, maxAge: '1y' }), (req, res) => res.sendStatus(404));
+    app.use(express.static(webDist, { index: false }));
+    app.use((req, res, next) =>
+      req.method === 'GET' ? res.sendFile('index.html', { root: webDist, headers: { 'Cache-Control': 'no-cache' } }) : next()
+    );
   }
 
   app.use(errorHandler);
