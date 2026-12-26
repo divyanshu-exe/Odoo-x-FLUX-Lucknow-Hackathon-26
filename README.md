@@ -16,7 +16,7 @@ One platform for a busy Pune driving school: from the first nervous phone call t
 ## Stack
 
 - **Backend:** Node.js 20+, Express 5, PostgreSQL 16 (`pg`), zod validation. Own backend and local database, no BaaS.
-- **Frontend:** React 18 + Vite, plain CSS design system (`web/src/styles.css`), inline SVG icons (`web/src/icons.jsx`), no UI library.
+- **Frontend:** React 18 + Vite, plain CSS design system in Odoo's colours (`web/src/styles.css`: plum `#714B67`, teal `#017E84`, Odoo's greys), inline SVG icons (`web/src/icons.jsx`), no UI library.
 - **Live data:** Open-Meteo sunrise/sunset (free, no key), httpSMS webhooks for missed calls and challan SMS, Server-side outbox for SMS/WhatsApp.
 
 ## Run it
@@ -68,6 +68,7 @@ server/
   src/modules/progress     C    src/modules/fleet       D
 web/src/modules/<same names>    the pages for each module (each page is its own lazy-loaded chunk)
 web/src/gantt.jsx               shared Gantt chart used by the timetable and the licence timeline
+web/src/clock.js                one shared minute clock for every "starts in 5 min" and "now" line
 web/src/portals/                the four front ends; each portal is its own chunk
   routing.jsx                   mounts every module page in a portal, builds its menu from the role's permissions
   shared.jsx                    logo, account menu, greeting, sign-out
