@@ -24,11 +24,15 @@ export default function App() {
     <div className="shell">
       <header className="topbar">
         <NavLink to="/" className="brand">
-          <span className="brand-mark">L</span> FirstGear
+          <span className="brand-mark">L</span>
+          <span>FirstGear</span>
         </NavLink>
-        <button type="button" className="menu-toggle" onClick={() => setMenuOpen((o) => !o)} aria-expanded={menuOpen}>
-          Menu
-        </button>
+        <div className="topbar-right">
+          <span className="topbar-pill">Pune Driving School · IST</span>
+          <button type="button" className="menu-toggle" onClick={() => setMenuOpen((o) => !o)} aria-expanded={menuOpen}>
+            Menu
+          </button>
+        </div>
       </header>
       <nav className={`sidebar ${menuOpen ? 'open' : ''}`}>
         {modules.map((m) => (
@@ -42,13 +46,38 @@ export default function App() {
           </div>
         ))}
       </nav>
-      <main className="content">
-        <Routes>
-          <Route path="/" element={<Home />} />
-          {routes.filter((r) => !r.public).map((r) => <Route key={r.path} path={r.path} element={r.element} />)}
-          <Route path="*" element={<p className="muted">Page not found.</p>} />
-        </Routes>
-      </main>
+      <div className="main-area">
+        <main className="content">
+          <Routes>
+            <Route path="/" element={<Home />} />
+            {routes.filter((r) => !r.public).map((r) => <Route key={r.path} path={r.path} element={r.element} />)}
+            <Route path="*" element={<p className="muted">Page not found.</p>} />
+          </Routes>
+        </main>
+        <footer className="app-footer no-print">
+          <div className="footer-brand">
+            <span className="brand-mark footer-mark">L</span>
+            <div>
+              <strong>FirstGear Driving School</strong>
+              <span className="muted small"> · Pune · From first call to driving licence</span>
+            </div>
+          </div>
+          <div className="footer-links small">
+            <NavLink to="/">Overview</NavLink>
+            {modules.map((m) => {
+              const firstRoute = m.routes.find((r) => r.nav !== false && !r.public);
+              return firstRoute ? (
+                <NavLink key={m.id} to={firstRoute.path}>
+                  {m.title}
+                </NavLink>
+              ) : null;
+            })}
+          </div>
+          <div className="footer-meta muted small">
+            © {new Date().getFullYear()} FirstGear · All times in IST
+          </div>
+        </footer>
+      </div>
     </div>
   );
 }
