@@ -1,5 +1,8 @@
-import AccessPage from './AccessPage.jsx';
-import AccountPage from './AccountPage.jsx';
+import { lazy } from 'react';
+
+// Loaded on first visit (code splitting), like every other page.
+const AccessPage = lazy(() => import('./AccessPage.jsx'));
+const AccountPage = lazy(() => import('./AccountPage.jsx'));
 
 export default {
   id: 'rbac',
