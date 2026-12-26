@@ -34,7 +34,14 @@ export function Card({ title, actions, children, className = '' }) {
 export function Button({ variant = 'primary', small = false, busy = false, className = '', children, disabled, ...props }) {
   return (
     <button type="button" {...props} className={`btn btn-${variant}${small ? ' btn-small' : ''} ${className}`.trim()} disabled={busy || disabled}>
-      {busy ? 'Please wait…' : children}
+      {busy ? (
+        <>
+          <span className="spinner" aria-hidden="true" />
+          Please wait…
+        </>
+      ) : (
+        children
+      )}
     </button>
   );
 }
@@ -51,6 +58,11 @@ export function Field({ label, error, hint, children }) {
 }
 
 export const Badge = ({ tone = 'neutral', children }) => <span className={`badge badge-${tone}`}>{children}</span>;
+
+// The school's logo: a learner "L" plate.
+export const BrandMark = ({ size = 'md' }) => (
+  <span className={`brand-mark brand-mark-${size}`} aria-hidden="true">L</span>
+);
 
 export const Alert = ({ tone = 'info', children }) => <div className={`alert alert-${tone}`}>{children}</div>;
 
@@ -70,8 +82,53 @@ export function Stat({ label, value, hint, tone = 'neutral' }) {
 
 export function Loading({ state, children }) {
   if (state.error) return <ErrorBox error={state.error} />;
-  if (state.loading && !state.data) return <p className="muted">Loading…</p>;
+  if (state.loading && !state.data) return <Spinner />;
   return children(state.data);
+}
+
+export const Spinner = ({ text = 'Loading…' }) => (
+  <p className="loading-line" role="status">
+    <span className="spinner" aria-hidden="true" />
+    {text}
+  </p>
+);
+
+// Horizontal bar: `value` of `max` done, plus an optional lighter `extra` part
+// (for example lessons booked but not yet taken).
+export function ProgressBar({ value = 0, max = 1, extra = 0, label }) {
+  const pct = (n) => `${Math.max(0, Math.min(100, (100 * n) / Math.max(1, max)))}%`;
+  return (
+    <div className="progress-track" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={value}>
+      <div className="progress-fill" style={{ width: pct(value) }} />
+      {extra > 0 && <div className="progress-fill is-booked" style={{ width: pct(extra) }} />}
+    </div>
+  );
+}
+
+// Circular meter with a big number in the middle.
+export function ProgressRing({ value = 0, max = 1, extra = 0, size = 132, stroke = 12, children, label }) {
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const part = (n) => Math.max(0, Math.min(1, n / Math.max(1, max)));
+  const done = part(value);
+  const booked = part(value + extra);
+  return (
+    <div className="ring" style={{ width: size, height: size }} role="img" aria-label={label}>
+      <svg width={size} height={size} aria-hidden="true">
+        <circle className="ring-track" cx={size / 2} cy={size / 2} r={r} strokeWidth={stroke} fill="none" />
+        {/* Zero-length round-capped arcs would still draw a dot, so empty parts are skipped. */}
+        {booked > done && (
+          <circle className="ring-booked" cx={size / 2} cy={size / 2} r={r} strokeWidth={stroke} fill="none"
+            strokeDasharray={c} strokeDashoffset={c * (1 - booked)} strokeLinecap="round" />
+        )}
+        {done > 0 && (
+          <circle className="ring-fill" cx={size / 2} cy={size / 2} r={r} strokeWidth={stroke} fill="none"
+            strokeDasharray={c} strokeDashoffset={c * (1 - done)} strokeLinecap="round" />
+        )}
+      </svg>
+      <div className="ring-label">{children}</div>
+    </div>
+  );
 }
 
 // Loads data and gives back { data, error, loading, reload }.

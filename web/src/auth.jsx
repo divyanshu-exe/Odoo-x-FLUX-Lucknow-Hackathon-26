@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api, clearAuthToken, getAuthToken, setAuthToken } from './api.js';
+import Icon from './icons.jsx';
 import { Alert, Card, Page } from './ui.jsx';
 
 const AuthContext = createContext(null);
@@ -18,11 +20,13 @@ export const ROLE_TONE = {
   LEARNER: 'neutral',
 };
 
+// Each role has its own portal (see App.jsx) and every portal starts at its
+// own home page, so all roles land on "/" after signing in.
 export const ROLE_HOME = {
-  OWNER: '/dashboard',
-  STAFF: '/enquiries',
-  INSTRUCTOR: '/instructor',
-  LEARNER: '/progress',
+  OWNER: '/',
+  STAFF: '/',
+  INSTRUCTOR: '/',
+  LEARNER: '/',
 };
 
 export function AuthProvider({ children }) {
@@ -122,12 +126,16 @@ export function RequirePermission({ permissions, children }) {
   return (
     <Page title="Access denied" subtitle="Role-Based Access Control blocked this page.">
       <Card>
-        <Alert tone="danger">
-          Your account (<strong>{user?.fullName}</strong> · <strong>{ROLE_LABEL[user?.role] ?? user?.role}</strong>) does not have permission to view this screen.
-        </Alert>
-        <p className="muted small">
-          Required permission: <code>{(permissions ?? []).join(' or ')}</code>. Ask the school owner to update role permissions in <strong>Users &amp; Access</strong> if needed.
-        </p>
+        <div className="state-box">
+          <span className="state-icon"><Icon name="lock" size={28} /></span>
+          <Alert tone="danger">
+            Your account (<strong>{user?.fullName}</strong> · <strong>{ROLE_LABEL[user?.role] ?? user?.role}</strong>) does not have permission to view this screen.
+          </Alert>
+          <p className="muted small">
+            Required permission: <code>{(permissions ?? []).join(' or ')}</code>. Ask the school owner to update role permissions in <strong>Users &amp; Access</strong> if needed.
+          </p>
+          <Link className="btn btn-primary" to="/">Back to home</Link>
+        </div>
       </Card>
     </Page>
   );

@@ -10,13 +10,13 @@ One platform for a busy Pune driving school: from the first nervous phone call t
 | The 7 AM rush | **Timetable**: 6 AM–8 PM Gantt board (by instructor or vehicle, pick-up travel, off-shift hours, darkness, live "now" line, zoom), self-booking of free slots, 3-hour late-cancel rule, 20-lesson countdown, extra lessons at ₹450, sick-instructor and garage reassignment, sunrise-aware slots, database-level no double booking |
 | Clutch, brake and the hill start | **Learning → After the lesson / Learner progress / LL practice test**: 1–4 skill ratings, notes that survive instructor changes, parent link (with consent), 15-question 30-second mock test, readiness checks |
 | From learner's licence to test day | **Learning → Licence timeline**: Gantt timeline of every learner's licence window (and a Kanban of every stage), 30-day / 6-month / 7-day rules enforced by a database trigger, test day reserves the car they practised in, fail and pass follow-ups |
-| "Car 7 won't start!" | **Fleet and owner → Fleet / Traffic fines**: papers with expiry blocking, services, fuel km/l, daily check, breakdown moves lessons and alerts the manager, e-challan SMS matched to whoever was driving |
-| The owner, end of month | **Owner dashboard**: income per course and stream, cash/card/UPI, dues, cost per car, first-try pass rate, enquiry conversion, instructor pay, share link, CSV, print |
+| "Car 7 won't start!" | **Fleet → Vehicles / Traffic fines**: papers with expiry blocking, services, fuel km/l, daily check, breakdown moves lessons and alerts the manager, e-challan SMS matched to whoever was driving |
+| The owner, end of month | **Business dashboard** (owner console): income per course and stream, cash/card/UPI, dues, cost per car, first-try pass rate, enquiry conversion, instructor pay, share link, CSV, print |
 
 ## Stack
 
 - **Backend:** Node.js 20+, Express 5, PostgreSQL 16 (`pg`), zod validation. Own backend and local database, no BaaS.
-- **Frontend:** React 18 + Vite, plain CSS design system (`web/src/styles.css`).
+- **Frontend:** React 18 + Vite, plain CSS design system (`web/src/styles.css`), inline SVG icons (`web/src/icons.jsx`), no UI library.
 - **Live data:** Open-Meteo sunrise/sunset (free, no key), httpSMS webhooks for missed calls and challan SMS, Server-side outbox for SMS/WhatsApp.
 
 ## Run it
@@ -39,6 +39,19 @@ npm run dev:web           # app on http://localhost:5173
 
 `npm run db:reset` builds demo data relative to today (a busy tomorrow morning, a learner's licence about to expire, Car 7's history), so run it again before a demo. To keep existing data and only apply new migration files, run `npm run db:migrate`.
 
+## Three front ends, one API
+
+The React app shows a different site depending on who is signed in. All of them use the same module pages and the same API, and every page still checks the role's permissions.
+
+| Who | Where they sign in | What they get |
+|---|---|---|
+| Visitors and future students | not signed in, `/` | Public website: courses, student app features, how it works, FAQ |
+| Learners | `/login` (or *Activate account* with mobile + date of birth) | **Student portal**: home with next lesson, course countdown, skills, test readiness, fees; book lessons, progress, LL practice test, invoices |
+| Instructors | `/staff/login` → Instructor | **Instructor app**: today's lessons, what still needs rating, shift and sunrise, tomorrow, vehicle alerts; rate lessons, timetable, learners, vehicles |
+| Owner and front desk | `/staff/login` → Owner / Front desk | **Management console**: overview of today, this month's numbers (owner), everything that needs attention; all back-office pages |
+
+Signing out sends learners to the website and staff back to the staff sign-in. Opening any signed-in page while signed out shows the sign-in form on that address and opens the page afterwards.
+
 ## How the code is organised
 
 Each team member owns one module and never edits the others' files. The server loads every `server/src/modules/<name>/routes.js` automatically and the React app loads every `web/src/modules/<name>/index.jsx`, so Git merges do not conflict.
@@ -55,7 +68,15 @@ server/
   src/modules/progress     C    src/modules/fleet       D
 web/src/modules/<same names>    the pages for each module (each page is its own lazy-loaded chunk)
 web/src/gantt.jsx               shared Gantt chart used by the timetable and the licence timeline
+web/src/portals/                the four front ends; each portal is its own chunk
+  routing.jsx                   mounts every module page in a portal, builds its menu from the role's permissions
+  shared.jsx                    logo, account menu, greeting, sign-out
+  public/                       website, student and staff sign-in, read-only link pages
+  student/  instructor/  console/   layout, home page and styles of each portal
+web/src/styles.css              design system; each portal only swaps the theme colours (.theme-*)
 ```
+
+A page a module adds appears in every portal whose role has its permission: in the console under the module's title, and in the student and instructor account menus.
 
 ## Key design decisions
 

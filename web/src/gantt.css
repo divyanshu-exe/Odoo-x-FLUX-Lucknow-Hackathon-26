@@ -10,7 +10,7 @@
   overflow: auto;
   max-height: min(72vh, 960px);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 12px;
   background: var(--surface);
 }
 @media (max-width: 640px) {

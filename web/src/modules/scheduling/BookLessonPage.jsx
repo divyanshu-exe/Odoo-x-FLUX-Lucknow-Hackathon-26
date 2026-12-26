@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
-import { addDays, dateTime, label, rupees, time, todayIST } from '../../format.js';
+import { addDays, date as fmtDate, dateTime, label, rupees, time, todayIST } from '../../format.js';
 import { Alert, Badge, Button, Card, Empty, ErrorBox, Field, Loading, Page, useAsync, useDebouncedValue, useSubmit } from '../../ui.jsx';
 
 export default function BookLessonPage() {
@@ -82,7 +82,14 @@ export default function BookLessonPage() {
   }
 
   return (
-    <Page title="Book a lesson" subtitle="Learners and staff see only times when an instructor and a vehicle are both free.">
+    <Page
+      title="Book a lesson"
+      subtitle={
+        isLearner
+          ? 'Pick a day and see only the times when an instructor and a car are both free.'
+          : 'Learners and staff see only times when an instructor and a vehicle are both free.'
+      }
+    >
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
       <div className={isLearner ? '' : 'grid grid-2'}>
         {!isLearner && (
@@ -189,7 +196,7 @@ export default function BookLessonPage() {
 
       {slots && (
         <Card
-          title={`3. Free ${slots.minutes}-minute slots on ${date}`}
+          title={`${isLearner ? '' : '3. '}Free ${slots.minutes}-minute slots on ${fmtDate(date)}`}
           actions={
             <span className="muted small">
               {label(slots.kind)} lesson{slots.pricePaise ? ` · ${rupees(slots.pricePaise)} + GST` : ''}
@@ -220,7 +227,7 @@ export default function BookLessonPage() {
       )}
 
       {learner && (
-        <Card title="Lessons of this learner">
+        <Card title={isLearner ? 'My lessons' : 'Lessons of this learner'}>
           <Loading state={lessons}>
             {(d) =>
               d?.lessons?.length ? (
@@ -236,7 +243,7 @@ export default function BookLessonPage() {
                           <td><Badge tone={l.status === 'BOOKED' ? 'info' : l.counts_against_course ? 'neutral' : 'warn'}>{label(l.status)}</Badge></td>
                           <td className="right">
                             {l.status === 'BOOKED' && new Date(l.starts_at) > new Date() && (
-                              <Button variant="ghost" small onClick={() => cancel(l)}>Learner cancels</Button>
+                              <Button variant="ghost" small onClick={() => cancel(l)}>{isLearner ? 'Cancel lesson' : 'Learner cancels'}</Button>
                             )}
                           </td>
                         </tr>

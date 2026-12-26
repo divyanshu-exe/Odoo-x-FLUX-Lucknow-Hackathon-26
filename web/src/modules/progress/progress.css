@@ -1,33 +1,80 @@
-.skill-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.skill-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); }
 .skill-row:last-child { border-bottom: 0; }
-.rating-buttons { display: flex; gap: 5px; }
+.rating-buttons { display: flex; gap: 6px; }
 .rating-buttons button {
-  width: 38px;
-  height: 38px;
-  border-radius: 8px;
-  border: 1px solid #cbd5e1;
-  background: #fff;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
   font-weight: 700;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
-.rating-buttons button:hover { border-color: var(--brand); background: #f0fdfa; }
-.rating-buttons button.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+.rating-buttons button:hover { border-color: var(--brand); background: var(--brand-softer); color: var(--brand-dark); }
+.rating-buttons button.on { background: var(--brand); color: #fff; border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-ring); }
 .meter { display: flex; gap: 4px; }
-.meter span { width: 22px; height: 8px; border-radius: 3px; background: var(--border); }
-.meter span.on { background: var(--brand); }
+.meter span { width: 22px; height: 8px; border-radius: 999px; background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--border); }
+.meter span.on { background: var(--brand); box-shadow: none; }
 .meter.weak span.on { background: var(--accent); }
-.kanban { display: grid; grid-template-columns: repeat(6, minmax(175px, 1fr)); gap: 12px; overflow-x: auto; padding-bottom: 4px; }
-.kanban-col { background: #e8eef4; border: 1px solid var(--border); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 8px; min-height: 140px; }
-.kanban-col h3 { font-size: 0.78rem; margin: 2px 4px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
-.kcard { background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-size: 0.85rem; display: flex; flex-direction: column; gap: 6px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); transition: box-shadow 0.15s ease, border-color 0.15s ease; }
-.kcard:hover { box-shadow: 0 3px 8px rgba(15, 23, 42, 0.07); border-color: #cbd5e1; }
-.question { font-size: 1.12rem; font-weight: 500; line-height: 1.45; }
-.options { display: flex; flex-direction: column; gap: 8px; }
-.option { text-align: left; padding: 12px 14px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; font: inherit; cursor: pointer; transition: border-color 0.15s ease, background-color 0.15s ease; }
-.option:hover { border-color: var(--brand); background: var(--brand-soft); }
-.timer { font-size: 1.6rem; font-weight: 800; color: var(--brand); font-variant-numeric: tabular-nums; }
-.timer.low { color: var(--danger); }
+/* The short "At a glance" card should not stretch to the long skill list's height. */
+.progress-grid { align-items: start; }
+
+/* After the lesson: the learner's focus stays in view while rating a long skill list. */
+.rate-focus { align-self: start; position: sticky; top: 90px; }
+@media (max-width: 700px) {
+  .rate-focus { position: static; }
+}
+
+.kanban { display: grid; grid-template-columns: repeat(6, minmax(190px, 1fr)); gap: 14px; overflow-x: auto; padding-bottom: 6px; }
+.kanban-col { background: var(--surface-3); border: 1px solid var(--border); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 10px; min-height: 160px; }
+.kanban-col h3 { font-size: 0.72rem; margin: 2px 4px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.kcard { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px; font-size: 0.85rem; display: flex; flex-direction: column; gap: 6px; box-shadow: var(--shadow-sm); transition: box-shadow 0.15s ease, border-color 0.15s ease; }
+.kcard:hover { box-shadow: var(--shadow-md); border-color: var(--border-strong); }
+
+/* LL practice test */
+.test-rules { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.test-rules div { padding: 14px; border-radius: 12px; background: var(--brand-softer); border: 1px solid var(--brand-soft); display: flex; flex-direction: column; }
+.test-rules strong { font-size: 1.5rem; font-weight: 800; color: var(--brand-dark); line-height: 1.1; }
+.test-rules span { font-size: 0.8rem; color: var(--text-2); }
+.question { font-size: 1.2rem; font-weight: 600; line-height: 1.5; color: var(--text); }
+.options { display: flex; flex-direction: column; gap: 10px; }
+.option {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-align: left;
+  padding: 13px 16px;
+  min-height: 56px;
+  border-radius: 14px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.98rem;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
+}
+.option:hover:not(:disabled) { border-color: var(--brand); background: var(--brand-softer); box-shadow: 0 0 0 3px var(--brand-ring); }
+.option:active:not(:disabled) { transform: translateY(1px); }
+.option:disabled { opacity: 0.6; cursor: wait; }
+.option-key { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; flex-shrink: 0; background: var(--surface-3); color: var(--text-2); font-weight: 800; font-size: 0.85rem; }
+.option:hover:not(:disabled) .option-key { background: var(--brand); color: #fff; }
+.timer { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; background: var(--brand-softer); font-size: 1.4rem; font-weight: 800; color: var(--brand-dark); font-variant-numeric: tabular-nums; }
+.timer.low { color: var(--danger); background: var(--danger-soft); animation: fg-pulse 1s ease-in-out infinite; }
+@keyframes fg-pulse { 50% { opacity: 0.65; } }
+@media (prefers-reduced-motion: reduce) {
+  .timer.low { animation: none; }
+}
+.review-item { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 0.9rem; }
+.review-item:last-child { border-bottom: 0; }
+.score-ring-wrap { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+@media (max-width: 560px) {
+  .test-rules { grid-template-columns: 1fr; }
+  .question { font-size: 1.08rem; }
+}
 
 /* Licence timeline (Gantt): bars, then markers. Legend swatches reuse these classes. */
 .lc-wait { background: repeating-linear-gradient(45deg, #fde68a, #fde68a 6px, #fef3c7 6px, #fef3c7 12px); color: #78350f; }

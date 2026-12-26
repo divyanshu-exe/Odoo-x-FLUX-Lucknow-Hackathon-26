@@ -1,6 +1,6 @@
 import { useParams } from 'react-router-dom';
 import { api } from '../../api.js';
-import { Loading, useAsync } from '../../ui.jsx';
+import { Badge, Loading, useAsync } from '../../ui.jsx';
 import DashboardView from './DashboardView.jsx';
 
 export default function SharedDashboardPage() {
@@ -10,7 +10,13 @@ export default function SharedDashboardPage() {
     <Loading state={data}>
       {(d) => (
         <div className="page">
-          <header className="page-head"><h1>FirstGear: {d.period.label}</h1><span className="muted small">Shared read-only view</span></header>
+          <header className="token-hero">
+            <div>
+              <p className="muted small">FirstGear: owner dashboard</p>
+              <h1>{d.period.label}</h1>
+            </div>
+            <Badge tone="info">Shared read-only view</Badge>
+          </header>
           <DashboardView data={d} />
         </div>
       )}

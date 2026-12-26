@@ -13,6 +13,8 @@ const timeFormat = new Intl.DateTimeFormat('en-IN', { timeZone: TZ, hour: 'numer
 const dateFormat = new Intl.DateTimeFormat('en-IN', { timeZone: TZ, day: 'numeric', month: 'short', year: 'numeric' });
 const shortDateFormat = new Intl.DateTimeFormat('en-IN', { timeZone: TZ, day: 'numeric', month: 'short' });
 const monthFormat = new Intl.DateTimeFormat('en-IN', { timeZone: TZ, month: 'short' });
+const weekdayFormat = new Intl.DateTimeFormat('en-IN', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short' });
+const longDateFormat = new Intl.DateTimeFormat('en-IN', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
 export const rupees = (paise) => inr.format((paise ?? 0) / 100);
 
@@ -27,6 +29,47 @@ export const shortDate = (value) => shortDateFormat.format(toDate(value));
 export const monthName = (value) => monthFormat.format(toDate(value));
 
 export const dateTime = (value) => `${date(value)}, ${time(value)}`;
+
+// "Sat, 28 Dec"
+export const weekdayDate = (value) => weekdayFormat.format(toDate(value));
+
+// "Saturday, 28 December 2026"
+export const longDate = (value) => longDateFormat.format(toDate(value));
+
+// { weekday: 'Sat', day: '28', month: 'Dec' }, for calendar-style date chips.
+export function dateParts(value) {
+  const out = {};
+  for (const p of weekdayFormat.formatToParts(toDate(value))) out[p.type] = p.value;
+  return { weekday: out.weekday, day: out.day, month: out.month };
+}
+
+// "Today", "Tomorrow", "Yesterday", otherwise "Sat, 28 Dec" (calendar days in India).
+export function dayName(value) {
+  const day = istDay(toDate(value).getTime());
+  const today = todayIST();
+  if (day === today) return 'Today';
+  if (day === addDays(today, 1)) return 'Tomorrow';
+  if (day === addDays(today, -1)) return 'Yesterday';
+  return weekdayDate(value);
+}
+
+// "in 3 h 20 min", "in 2 days", "45 min ago"
+export function fromNow(value, now = Date.now()) {
+  const diff = toDate(value).getTime() - now;
+  const mins = Math.round(Math.abs(diff) / MINUTE);
+  let text;
+  if (mins < 1) return 'now';
+  if (mins < 60) text = `${mins} min`;
+  else if (mins < 24 * 60) text = `${Math.floor(mins / 60)} h${mins % 60 ? ` ${mins % 60} min` : ''}`;
+  else {
+    const days = Math.round(Math.abs(diff) / DAY);
+    text = `${days} day${days === 1 ? '' : 's'}`;
+  }
+  return diff > 0 ? `in ${text}` : `${text} ago`;
+}
+
+// Hour of the day in India, 0-23.
+export const hourIST = (ms = Date.now()) => new Date(ms + IST_OFFSET_MS).getUTCHours();
 
 // Calendar day in India of a moment (epoch ms), as 'YYYY-MM-DD'
 export const istDay = (ms) => new Date(ms + IST_OFFSET_MS).toISOString().slice(0, 10);
