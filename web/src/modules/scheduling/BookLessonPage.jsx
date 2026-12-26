@@ -1,0 +1,165 @@
+import { useState } from 'react';
+import { api } from '../../api.js';
+import { addDays, dateTime, label, rupees, time, todayIST } from '../../format.js';
+import { Alert, Badge, Button, Card, Empty, ErrorBox, Field, Loading, Page, useAsync, useSubmit } from '../../ui.jsx';
+
+export default function BookLessonPage() {
+  const [q, setQ] = useState('');
+  const [learner, setLearner] = useState(null);
+  const [date, setDate] = useState(addDays(todayIST(), 1));
+  const [pickup, setPickup] = useState(false);
+  const [allowDark, setAllowDark] = useState(false);
+  const [slots, setSlots] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const learners = useAsync(() => api.get('/scheduling/learners', { q }), [q]);
+  const lessons = useAsync(() => (learner ? api.get(`/learners/${learner.id}/lessons`) : Promise.resolve(null)), [learner?.id]);
+  const find = useSubmit(async () => setSlots(await api.get('/availability', { learnerId: learner.id, date, pickup })));
+  const book = useSubmit(async (slot, confirmExtraCharge = false) => {
+    try {
+      const r = await api.post('/lessons', { learnerId: learner.id, startsAt: slot.starts_at, pickup, allowDark, confirmExtraCharge });
+      setNotice({ tone: 'success', text: `Booked ${label(r.kind)} lesson at ${time(r.lesson.starts_at)} with ${r.lesson.instructor_name} in ${r.lesson.vehicle_code}. SMS queued.` });
+      setSlots(null);
+      lessons.reload();
+      learners.reload();
+    } catch (err) {
+      // Extra lesson: show the price and ask before booking.
+      if (err.details?.requiresConfirmation && window.confirm(`${err.message}\n\nBook it?`)) return book.submit(slot, true);
+      throw err;
+    }
+  });
+
+  async function cancel(lesson) {
+    try {
+      const r = await api.post(`/lessons/${lesson.id}/cancel`, { by: 'LEARNER' });
+      setNotice({ tone: r.countsAgainstCourse ? 'warn' : 'success', text: r.message });
+      lessons.reload();
+      learners.reload();
+    } catch (err) {
+      setNotice({ tone: 'danger', text: err.message });
+    }
+  }
+
+  return (
+    <Page title="Book a lesson" subtitle="Learners and staff see only times when an instructor and a vehicle are both free.">
+      {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
+      <div className="grid grid-2">
+        <Card title="1. Learner">
+          <input placeholder="Search name or phone" value={q} onChange={(e) => setQ(e.target.value)} />
+          <Loading state={learners}>
+            {(list) =>
+              list.length ? (
+                <div className="table-wrap">
+                  <table>
+                    <tbody>
+                      {list.map((l) => (
+                        <tr key={l.id} className={learner?.id === l.id ? 'highlight' : ''} onClick={() => { setLearner(l); setSlots(null); }} style={{ cursor: 'pointer' }}>
+                          <td><strong>{l.full_name}</strong><br /><span className="muted small">{l.phone}</span></td>
+                          <td>{l.course_name ?? <Badge>No course</Badge>}</td>
+                          <td className="right">{l.lessons_included ? `${l.used}/${l.lessons_included} used` : ''}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <Empty>No learners found.</Empty>
+              )
+            }
+          </Loading>
+        </Card>
+
+        <Card title="2. Day and options">
+          {!learner ? (
+            <Empty>Pick a learner first.</Empty>
+          ) : (
+            <div className="stack">
+              <p>
+                <strong>{learner.full_name}</strong> · {learner.course_name}
+                {learner.wants_woman_instructor && <Badge tone="info">Woman instructor</Badge>}
+                {learner.lessons_included > 0 && (
+                  <Badge tone={learner.left_to_book > 0 ? 'success' : 'warn'}>
+                    {learner.left_to_book > 0 ? `${learner.left_to_book} course lessons left to book` : 'Course used up: extra lessons are charged'}
+                  </Badge>
+                )}
+              </p>
+              <div className="form-grid">
+                <Field label="Date">
+                  <input type="date" value={date} min={todayIST()} onChange={(e) => setDate(e.target.value)} />
+                </Field>
+                <label className="check"><input type="checkbox" checked={pickup} onChange={(e) => setPickup(e.target.checked)} /> Home pick-up</label>
+                <label className="check"><input type="checkbox" checked={allowDark} onChange={(e) => setAllowDark(e.target.checked)} /> Staff override: allow dark slots</label>
+              </div>
+              <ErrorBox error={find.error} />
+              <Button busy={find.busy} onClick={() => find.submit()}>Find free slots</Button>
+            </div>
+          )}
+        </Card>
+      </div>
+
+      {slots && (
+        <Card
+          title={`3. Free ${slots.minutes}-minute slots on ${date}`}
+          actions={
+            <span className="muted small">
+              {label(slots.kind)} lesson{slots.pricePaise ? ` · ${rupees(slots.pricePaise)} + GST` : ''}
+              {slots.travelMinutes ? ` · ${slots.travelMinutes} min pick-up travel reserved` : ''}
+              {slots.daylight ? ` · sunrise ${time(slots.daylight.sunrise)}` : ''}
+            </span>
+          }
+        >
+          <ErrorBox error={book.error} />
+          {slots.slots.length === 0 && <Empty>No free slot that day. Try another day.</Empty>}
+          <div className="slots">
+            {slots.slots.map((s) => (
+              <button
+                key={s.starts_at}
+                type="button"
+                className="slot"
+                disabled={book.busy || (s.blocked && !allowDark)}
+                title={s.blocked ?? ''}
+                onClick={() => book.submit(s)}
+              >
+                <strong>{time(s.starts_at)}{s.dark ? ' 🌙' : ''}</strong>
+                <small>{s.instructor_name}{s.usualInstructor ? ' ★' : ''} · {s.vehicle_code}</small>
+              </button>
+            ))}
+          </div>
+          <p className="muted small">★ usual instructor · 🌙 before sunrise or after sunset (beginners are not booked then)</p>
+        </Card>
+      )}
+
+      {learner && (
+        <Card title="Lessons of this learner">
+          <Loading state={lessons}>
+            {(d) =>
+              d?.lessons?.length ? (
+                <div className="table-wrap">
+                  <table>
+                    <thead><tr><th>When</th><th>Kind</th><th>With</th><th>Status</th><th /></tr></thead>
+                    <tbody>
+                      {d.lessons.map((l) => (
+                        <tr key={l.id}>
+                          <td>{dateTime(l.starts_at)}</td>
+                          <td>{label(l.kind)}{l.price_paise ? ` · ${rupees(l.price_paise)}` : ''}</td>
+                          <td>{l.instructor_name} · {l.vehicle_code}</td>
+                          <td><Badge tone={l.status === 'BOOKED' ? 'info' : l.counts_against_course ? 'neutral' : 'warn'}>{label(l.status)}</Badge></td>
+                          <td className="right">
+                            {l.status === 'BOOKED' && new Date(l.starts_at) > new Date() && (
+                              <Button variant="ghost" small onClick={() => cancel(l)}>Learner cancels</Button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <Empty>No lessons yet.</Empty>
+              )
+            }
+          </Loading>
+        </Card>
+      )}
+    </Page>
+  );
+}
