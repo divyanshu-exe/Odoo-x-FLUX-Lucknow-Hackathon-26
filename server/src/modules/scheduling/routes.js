@@ -53,7 +53,7 @@ router.get('/availability', requirePermission('scheduling:read'), async (req, re
 });
 
 router.get('/timetable', requirePermission('scheduling:manage', 'fleet:read'), async (req, res) => {
-  const { date } = z.object({ date: isoDate.default(todayIST()) }).parse(req.query);
+  const { date } = z.object({ date: isoDate.default(todayIST) }).parse(req.query);
   res.json(await svc.timetable(date));
 });
 
@@ -127,7 +127,7 @@ router.post('/instructors/:id/unavailable', requirePermission('scheduling:manage
   }
   const input = z
     .object({
-      date: isoDate.default(todayIST()),
+      date: isoDate.default(todayIST),
       reason: z.enum(['SICK', 'LEAVE']).default('SICK'),
       note: z.string().trim().max(200).optional(),
     })

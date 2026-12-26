@@ -19,7 +19,7 @@ const router = Router();
 // ---------------------------------------------------------------- lesson ratings
 
 router.get('/progress/instructor-day', requirePermission('progress:read'), async (req, res) => {
-  const { instructorId, date } = z.object({ instructorId: id, date: isoDate.default(todayIST()) }).parse(req.query);
+  const { instructorId, date } = z.object({ instructorId: id, date: isoDate.default(todayIST) }).parse(req.query);
   if (req.user.role === 'INSTRUCTOR' && req.user.instructorId && instructorId !== req.user.instructorId) {
     throw forbidden('Instructors can only view their own lesson list.');
   }
