@@ -1,0 +1,111 @@
+import { useEffect, useState } from 'react';
+import { api } from '../../api.js';
+import { label, time, todayIST } from '../../format.js';
+import { Alert, Badge, Button, Card, Empty, ErrorBox, Field, Loading, Page, useAsync, useSubmit } from '../../ui.jsx';
+
+const RATING_HELP = { 1: 'Introduced', 2: 'Needs help', 3: 'Mostly on own', 4: 'Test-ready' };
+
+// Instructor's phone screen: today's lessons, then rate what was practised (under a minute).
+export default function RateLessonPage() {
+  const instructors = useAsync(() => api.get('/scheduling/instructors'), []);
+  const [instructorId, setInstructorId] = useState(null);
+  const [date, setDate] = useState(todayIST());
+  const [lessonId, setLessonId] = useState(null);
+  const day = useAsync(() => (instructorId ? api.get('/progress/instructor-day', { instructorId, date }) : Promise.resolve([])), [instructorId, date]);
+
+  return (
+    <Page title="After the lesson" subtitle="Instructor view: rate each skill practised, 1 to 4. Any instructor sees it next time.">
+      <Card>
+        <div className="row">
+          <select value={instructorId ?? ''} onChange={(e) => { setInstructorId(Number(e.target.value) || null); setLessonId(null); }}>
+            <option value="">I am…</option>
+            {(instructors.data ?? []).map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
+          </select>
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        </div>
+        <Loading state={day}>
+          {(lessons) =>
+            lessons.length ? (
+              <table>
+                <tbody>
+                  {lessons.map((l) => (
+                    <tr key={l.id} onClick={() => setLessonId(l.id)} style={{ cursor: 'pointer' }} className={lessonId === l.id ? 'highlight' : ''}>
+                      <td>{time(l.starts_at)}</td>
+                      <td><strong>{l.learner_name}</strong><br /><span className="muted small">{label(l.kind)} · {l.vehicle_code}</span></td>
+                      <td className="right">{l.rated ? <Badge tone="success">Rated</Badge> : <Badge>{label(l.status)}</Badge>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : instructorId ? <Empty>No lessons that day.</Empty> : null
+          }
+        </Loading>
+      </Card>
+      {lessonId && <RatingSheet key={lessonId} lessonId={lessonId} onSaved={day.reload} />}
+    </Page>
+  );
+}
+
+function RatingSheet({ lessonId, onSaved }) {
+  const sheet = useAsync(() => api.get(`/lessons/${lessonId}/rating-sheet`), [lessonId]);
+  const [ratings, setRatings] = useState({});
+  const [note, setNote] = useState('');
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    if (sheet.data) setRatings(Object.fromEntries(sheet.data.currentRatings.map((r) => [r.skill_id, r.rating])));
+  }, [sheet.data]);
+  const save = useSubmit(async () => {
+    const list = Object.entries(ratings).map(([skillId, rating]) => ({ skillId: Number(skillId), rating }));
+    await api.post(`/lessons/${lessonId}/ratings`, { ratings: list, note: note || undefined });
+    setSaved(true);
+    onSaved();
+  });
+
+  return (
+    <Loading state={sheet}>
+      {(s) => (
+        <div className="grid grid-2">
+          <Card title={`${s.lesson.learner_name}: what to work on`}>
+            <p>
+              Lesson {s.progress.balance.used + (s.lesson.status === 'BOOKED' ? 1 : 0)} of {s.progress.balance.included || '—'} ·{' '}
+              {s.progress.learner.course}
+            </p>
+            <p><strong>Focus today:</strong> {s.progress.nextFocus.map((f) => `${f.name}${f.rating ? ` (${f.rating}/4)` : ' (new)'}`).join(', ')}</p>
+            {s.progress.notes.slice(0, 2).map((n, i) => (
+              <Alert key={i} tone="info"><strong>{n.instructor_name}:</strong> {n.note}</Alert>
+            ))}
+          </Card>
+          <Card title="Rate the skills you practised">
+            {saved && <Alert tone="success">Saved. The lesson is marked done and the course count is updated.</Alert>}
+            {s.progress.skills.map((k) => (
+              <div key={k.id} className="skill-row">
+                <div>
+                  {k.name} {k.on_rto_test && <Badge tone="warn">RTO test</Badge>}
+                  <div className="muted small">Last: {k.rating ? `${k.rating}/4 ${RATING_HELP[k.rating]}` : 'not started'}</div>
+                </div>
+                <div className="rating-buttons">
+                  {[1, 2, 3, 4].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      title={RATING_HELP[n]}
+                      className={ratings[k.id] === n ? 'on' : ''}
+                      onClick={() => setRatings((r) => (r[k.id] === n ? Object.fromEntries(Object.entries(r).filter(([id]) => Number(id) !== k.id)) : { ...r, [k.id]: n }))}
+                    >
+                      {n}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+            <Field label="Note for the next instructor" error={save.fields.note}>
+              <textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Hill start: rolled back twice" />
+            </Field>
+            <ErrorBox error={save.error} />
+            <div><Button busy={save.busy} onClick={() => save.submit()}>Save and finish lesson</Button></div>
+          </Card>
+        </div>
+      )}
+    </Loading>
+  );
+}
