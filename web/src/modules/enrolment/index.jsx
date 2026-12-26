@@ -1,8 +1,11 @@
-import DuesPage from './DuesPage.jsx';
-import EnquiriesPage from './EnquiriesPage.jsx';
-import EnrolPage from './EnrolPage.jsx';
-import InvoicePage from './InvoicePage.jsx';
-import LearnersPage from './LearnersPage.jsx';
+import { lazy } from 'react';
+
+// Pages load on first visit (code splitting), not with the app shell.
+const DuesPage = lazy(() => import('./DuesPage.jsx'));
+const EnquiriesPage = lazy(() => import('./EnquiriesPage.jsx'));
+const EnrolPage = lazy(() => import('./EnrolPage.jsx'));
+const InvoicePage = lazy(() => import('./InvoicePage.jsx'));
+const LearnersPage = lazy(() => import('./LearnersPage.jsx'));
 
 export default {
   id: 'enrolment',

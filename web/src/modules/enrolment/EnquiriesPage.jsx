@@ -12,6 +12,12 @@ const STAGE_TONE = { NEW: 'info', CONTACTED: 'neutral', TRIAL_BOOKED: 'info', TR
 
 const waLink = (phone, text) => `https://wa.me/91${phone}?text=${encodeURIComponent(text)}`;
 
+// Trial start times, every 15 minutes from 6:00 to 19:15 (built once, not on every render).
+const TRIAL_TIMES = Array.from({ length: (19 * 60 + 15 - 6 * 60) / 15 + 1 }, (_, i) => {
+  const m = 6 * 60 + i * 15;
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+});
+
 export default function EnquiriesPage() {
   const navigate = useNavigate();
   const [form, setForm] = useState(EMPTY);
@@ -165,14 +171,12 @@ function TrialForm({ enquiry, onClose, onDone }) {
     const r = await api.post(`/enquiries/${enquiry.id}/trial`, { startsAt: istIso(date, timeOfDay), pickup });
     onDone(`Trial booked for ${enquiry.full_name}: ${dateTime(r.lesson.starts_at)} with ${r.lesson.instructor_name} in ${r.lesson.vehicle_code}.`);
   });
-  const times = [];
-  for (let m = 6 * 60; m <= 19 * 60 + 15; m += 15) times.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
   return (
     <Card title={`Trial lesson for ${enquiry.full_name}`} actions={<Button variant="ghost" onClick={onClose}>Close</Button>}>
       <div className="form-grid">
         <Field label="Date"><input type="date" value={date} min={todayIST()} onChange={(e) => setDate(e.target.value)} /></Field>
         <Field label="Time">
-          <select value={timeOfDay} onChange={(e) => setTimeOfDay(e.target.value)}>{times.map((t) => <option key={t}>{t}</option>)}</select>
+          <select value={timeOfDay} onChange={(e) => setTimeOfDay(e.target.value)}>{TRIAL_TIMES.map((t) => <option key={t}>{t}</option>)}</select>
         </Field>
         <label className="check"><input type="checkbox" checked={pickup} onChange={(e) => setPickup(e.target.checked)} /> Home pick-up</label>
       </div>

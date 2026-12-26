@@ -3,7 +3,9 @@ import { useEffect, useRef } from 'react';
 // Finger or mouse signature on a canvas. Gives back a PNG data URL (or null when cleared).
 export default function SignaturePad({ onChange }) {
   const canvas = useRef(null);
-  const drawing = useRef(false);
+  const ctx = useRef(null);
+  const box = useRef(null); // canvas position, read once per stroke
+  const last = useRef(null); // previous point of the stroke being drawn; null when the pen is up
   const hasInk = useRef(false);
 
   useEffect(() => {
@@ -11,41 +13,42 @@ export default function SignaturePad({ onChange }) {
     const ratio = window.devicePixelRatio || 1;
     c.width = c.offsetWidth * ratio;
     c.height = c.offsetHeight * ratio;
-    const ctx = c.getContext('2d');
-    ctx.scale(ratio, ratio);
-    ctx.lineWidth = 2.2;
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = '#111827';
+    const context = c.getContext('2d');
+    context.scale(ratio, ratio);
+    context.lineWidth = 2.2;
+    context.lineCap = 'round';
+    context.lineJoin = 'round';
+    context.strokeStyle = '#111827';
+    ctx.current = context;
   }, []);
 
-  const point = (e) => {
-    const r = canvas.current.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
-  };
+  const point = (e) => ({ x: e.clientX - box.current.left, y: e.clientY - box.current.top });
   const start = (e) => {
-    drawing.current = true;
     canvas.current.setPointerCapture(e.pointerId);
-    const { x, y } = point(e);
-    const ctx = canvas.current.getContext('2d');
-    ctx.beginPath();
-    ctx.moveTo(x, y);
+    box.current = canvas.current.getBoundingClientRect();
+    last.current = point(e);
   };
+  // Draws only the newest segment. Stroking the whole path again on every move
+  // makes a long signature cost O(n²) and lag on slower phones.
   const move = (e) => {
-    if (!drawing.current) return;
-    const { x, y } = point(e);
-    const ctx = canvas.current.getContext('2d');
-    ctx.lineTo(x, y);
-    ctx.stroke();
+    if (!last.current) return;
+    const p = point(e);
+    const c = ctx.current;
+    c.beginPath();
+    c.moveTo(last.current.x, last.current.y);
+    c.lineTo(p.x, p.y);
+    c.stroke();
+    last.current = p;
     hasInk.current = true;
   };
   const end = () => {
-    if (!drawing.current) return;
-    drawing.current = false;
+    if (!last.current) return;
+    last.current = null;
     if (hasInk.current) onChange(canvas.current.toDataURL('image/png'));
   };
   const clear = () => {
     const c = canvas.current;
-    c.getContext('2d').clearRect(0, 0, c.width, c.height);
+    ctx.current.clearRect(0, 0, c.width, c.height);
     hasInk.current = false;
     onChange(null);
   };

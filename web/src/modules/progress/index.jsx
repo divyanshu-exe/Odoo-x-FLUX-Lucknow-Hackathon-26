@@ -1,9 +1,12 @@
-import LicencePage from './LicencePage.jsx';
-import MockTestPage from './MockTestPage.jsx';
-import ProgressPage from './ProgressPage.jsx';
-import PublicProgressPage from './PublicProgressPage.jsx';
-import RateLessonPage from './RateLessonPage.jsx';
+import { lazy } from 'react';
 import './progress.css';
+
+// Pages load on first visit (code splitting), not with the app shell.
+const LicencePage = lazy(() => import('./LicencePage.jsx'));
+const MockTestPage = lazy(() => import('./MockTestPage.jsx'));
+const ProgressPage = lazy(() => import('./ProgressPage.jsx'));
+const PublicProgressPage = lazy(() => import('./PublicProgressPage.jsx'));
+const RateLessonPage = lazy(() => import('./RateLessonPage.jsx'));
 
 export default {
   id: 'progress',

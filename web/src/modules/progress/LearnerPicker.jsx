@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { api } from '../../api.js';
-import { useAsync } from '../../ui.jsx';
+import { useAsync, useDebouncedValue } from '../../ui.jsx';
 
 // Small search-and-pick box reused by the progress and practice pages.
 export default function LearnerPicker({ value, onChange }) {
   const [q, setQ] = useState('');
-  const list = useAsync(() => api.get('/scheduling/learners', { q }), [q]);
+  const query = useDebouncedValue(q);
+  const list = useAsync((signal) => api.get('/scheduling/learners', { q: query }, { signal }), [query]);
   return (
     <div className="row">
       <input placeholder="Search learner" value={q} onChange={(e) => setQ(e.target.value)} />

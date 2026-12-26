@@ -1,10 +1,15 @@
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes, matchPath, useLocation } from 'react-router-dom';
 import { ROLE_HOME, ROLE_LABEL, ROLE_TONE, RequirePermission, useAuth } from './auth.jsx';
 import Home from './Home.jsx';
 import LoginPage from './modules/rbac/LoginPage.jsx';
 import { modules, routes } from './modules/registry.js';
-import { Badge, Button } from './ui.jsx';
+import { Badge, Button, ErrorBoundary } from './ui.jsx';
+
+// The route table never changes at run time, so it is split once, not per render.
+const publicRoutes = routes.filter((r) => r.public);
+const staffRoutes = routes.filter((r) => !r.public);
+const pageLoading = <p className="muted">Loading…</p>;
 
 export default function App() {
   const location = useLocation();
@@ -13,13 +18,16 @@ export default function App() {
   useEffect(() => setMenuOpen(false), [location.pathname]);
 
   // Public pages (parent progress link, shared dashboard) render without login or staff menu.
-  const publicRoute = routes.find((r) => r.public && matchPath(r.path, location.pathname));
-  if (publicRoute) {
+  if (publicRoutes.some((r) => matchPath(r.path, location.pathname))) {
     return (
       <main className="public-page">
-        <Routes>
-          {routes.filter((r) => r.public).map((r) => <Route key={r.path} path={r.path} element={r.element} />)}
-        </Routes>
+        <ErrorBoundary resetKey={location.pathname}>
+          <Suspense fallback={pageLoading}>
+            <Routes>
+              {publicRoutes.map((r) => <Route key={r.path} path={r.path} element={r.element} />)}
+            </Routes>
+          </Suspense>
+        </ErrorBoundary>
       </main>
     );
   }
@@ -80,20 +88,22 @@ export default function App() {
       </nav>
       <div className="main-area">
         <main className="content">
-          <Routes>
-            <Route path="/" element={<Home />} />
-            <Route path="/login" element={<Navigate to={ROLE_HOME[user.role] ?? '/'} replace />} />
-            {routes
-              .filter((r) => !r.public)
-              .map((r) => (
-                <Route
-                  key={r.path}
-                  path={r.path}
-                  element={<RequirePermission permissions={r.permissions}>{r.element}</RequirePermission>}
-                />
-              ))}
-            <Route path="*" element={<p className="muted">Page not found.</p>} />
-          </Routes>
+          <ErrorBoundary resetKey={location.pathname}>
+            <Suspense fallback={pageLoading}>
+              <Routes>
+                <Route path="/" element={<Home />} />
+                <Route path="/login" element={<Navigate to={ROLE_HOME[user.role] ?? '/'} replace />} />
+                {staffRoutes.map((r) => (
+                  <Route
+                    key={r.path}
+                    path={r.path}
+                    element={<RequirePermission permissions={r.permissions}>{r.element}</RequirePermission>}
+                  />
+                ))}
+                <Route path="*" element={<p className="muted">Page not found.</p>} />
+              </Routes>
+            </Suspense>
+          </ErrorBoundary>
         </main>
         <footer className="app-footer no-print">
           <div className="footer-brand">

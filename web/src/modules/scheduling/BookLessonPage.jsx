@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react';
 import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { addDays, dateTime, label, rupees, time, todayIST } from '../../format.js';
-import { Alert, Badge, Button, Card, Empty, ErrorBox, Field, Loading, Page, useAsync, useSubmit } from '../../ui.jsx';
+import { Alert, Badge, Button, Card, Empty, ErrorBox, Field, Loading, Page, useAsync, useDebouncedValue, useSubmit } from '../../ui.jsx';
 
 export default function BookLessonPage() {
   const { user, hasPermission } = useAuth();
   const isLearner = user.role === 'LEARNER';
   const canManage = hasPermission('scheduling:manage');
   const [q, setQ] = useState('');
+  const query = useDebouncedValue(q);
   const [learner, setLearner] = useState(null);
   const [date, setDate] = useState(addDays(todayIST(), 1));
   const [pickup, setPickup] = useState(false);
@@ -17,7 +18,7 @@ export default function BookLessonPage() {
   const [weeks, setWeeks] = useState(1);
   const [slots, setSlots] = useState(null);
   const [notice, setNotice] = useState(null);
-  const learners = useAsync(() => api.get('/scheduling/learners', { q }), [q]);
+  const learners = useAsync((signal) => api.get('/scheduling/learners', { q: query }, { signal }), [query]);
   useEffect(() => {
     if (isLearner && learners.data?.length && !learner) {
       const self = learners.data[0];
@@ -25,8 +26,8 @@ export default function BookLessonPage() {
       setInstructorId(self.preferred_instructor_id ? String(self.preferred_instructor_id) : '');
     }
   }, [isLearner, learners.data, learner]);
-  const instructors = useAsync(() => api.get('/scheduling/instructors'), []);
-  const lessons = useAsync(() => (learner ? api.get(`/learners/${learner.id}/lessons`) : Promise.resolve(null)), [learner?.id]);
+  const instructors = useAsync((signal) => api.get('/scheduling/instructors', undefined, { signal }), []);
+  const lessons = useAsync((signal) => (learner ? api.get(`/learners/${learner.id}/lessons`, undefined, { signal }) : Promise.resolve(null)), [learner?.id]);
   const selectedInstructorId = instructorId ? Number(instructorId) : undefined;
   const find = useSubmit(async () =>
     setSlots(await api.get('/availability', { learnerId: learner.id, date, pickup, instructorId: selectedInstructorId }))

@@ -15,7 +15,8 @@ export function clearAuthToken() {
 
 // Thin fetch wrapper. Server errors come back as { error, fields } and are
 // thrown as an Error with .fields, so forms can show messages next to inputs.
-async function request(method, path, body) {
+// Pass { signal } (from useAsync) to cancel a request that is no longer needed.
+async function request(method, path, body, { signal } = {}) {
   const token = getAuthToken();
   const headers = {};
   if (body) headers['Content-Type'] = 'application/json';
@@ -25,6 +26,7 @@ async function request(method, path, body) {
     method,
     headers: Object.keys(headers).length ? headers : undefined,
     body: body ? JSON.stringify(body) : undefined,
+    signal,
   });
   const data = await res.json().catch(() => null);
   if (!res.ok) {
@@ -48,8 +50,8 @@ function withQuery(path, params) {
 }
 
 export const api = {
-  get: (path, params) => request('GET', withQuery(path, params)),
-  post: (path, body) => request('POST', path, body ?? {}),
-  put: (path, body) => request('PUT', path, body ?? {}),
-  patch: (path, body) => request('PATCH', path, body ?? {}),
+  get: (path, params, options) => request('GET', withQuery(path, params), undefined, options),
+  post: (path, body, options) => request('POST', path, body ?? {}, options),
+  put: (path, body, options) => request('PUT', path, body ?? {}, options),
+  patch: (path, body, options) => request('PATCH', path, body ?? {}, options),
 };

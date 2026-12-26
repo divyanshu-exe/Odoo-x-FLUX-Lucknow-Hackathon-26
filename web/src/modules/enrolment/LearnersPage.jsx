@@ -2,13 +2,14 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api.js';
 import { date, dateTime, label, rupees } from '../../format.js';
-import { Alert, Badge, Button, Card, Empty, ErrorBox, Field, Loading, Page, useAsync, useSubmit } from '../../ui.jsx';
+import { Alert, Badge, Button, Card, Empty, ErrorBox, Field, Loading, Page, useAsync, useDebouncedValue, useSubmit } from '../../ui.jsx';
 
 // Any staff member finds a learner in seconds (fuzzy name or phone) and sees the whole history.
 export default function LearnersPage() {
   const [q, setQ] = useState('');
   const [selected, setSelected] = useState(null);
-  const results = useAsync(() => (q.trim() ? api.get('/learners/search', { q }) : Promise.resolve([])), [q]);
+  const query = useDebouncedValue(q).trim();
+  const results = useAsync((signal) => (query ? api.get('/learners/search', { q: query }, { signal }) : Promise.resolve([])), [query]);
 
   return (
     <Page title="Learners" subtitle='Type a name (even misspelt: "arav" finds Aarav) or a phone number.'>
@@ -31,7 +32,7 @@ export default function LearnersPage() {
                   </tbody>
                 </table>
               </div>
-            ) : q ? <Empty>No match.</Empty> : null
+            ) : query && !results.loading ? <Empty>No match.</Empty> : null
           }
         </Loading>
       </Card>

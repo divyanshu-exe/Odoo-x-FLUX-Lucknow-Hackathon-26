@@ -1,6 +1,9 @@
-import BookLessonPage from './BookLessonPage.jsx';
-import TimetablePage from './TimetablePage.jsx';
+import { lazy } from 'react';
 import './scheduling.css';
+
+// Pages load on first visit (code splitting), not with the app shell.
+const BookLessonPage = lazy(() => import('./BookLessonPage.jsx'));
+const TimetablePage = lazy(() => import('./TimetablePage.jsx'));
 
 export default {
   id: 'scheduling',

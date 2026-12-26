@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Component, useCallback, useEffect, useRef, useState } from 'react';
 
 // Small shared component kit so every page looks the same.
 
@@ -75,20 +75,66 @@ export function Loading({ state, children }) {
 }
 
 // Loads data and gives back { data, error, loading, reload }.
+// fn receives an AbortSignal; pass it on (api.get(path, params, { signal })) and
+// a request that is no longer needed is cancelled: the user typed another
+// letter, picked another day, or left the page. Whether or not fn uses it, a
+// response that arrives after a newer request started is ignored, so a slow old
+// answer can never overwrite a newer one on screen.
 export function useAsync(fn, deps = []) {
   const [state, setState] = useState({ loading: true, data: null, error: null });
+  const latest = useRef(null);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const run = useCallback(() => {
-    setState((s) => ({ ...s, loading: true }));
-    return fn().then(
-      (data) => setState({ loading: false, data, error: null }),
-      (error) => setState({ loading: false, data: null, error })
+    latest.current?.abort();
+    const controller = new AbortController();
+    latest.current = controller;
+    const isLatest = () => latest.current === controller && !controller.signal.aborted;
+    setState((s) => (s.loading ? s : { ...s, loading: true }));
+    return new Promise((resolve) => resolve(fn(controller.signal))).then(
+      (data) => isLatest() && setState({ loading: false, data, error: null }),
+      (error) => isLatest() && setState({ loading: false, data: null, error })
     );
   }, deps);
   useEffect(() => {
     run();
+    return () => latest.current?.abort();
   }, [run]);
   return { ...state, reload: run };
+}
+
+// Returns `value` once it has stopped changing for `ms`. Search boxes use it so
+// the server is asked once per pause in typing, not once per key press.
+export function useDebouncedValue(value, ms = 250) {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setSettled(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return settled;
+}
+
+// Keeps a crash in one page (or a page chunk that failed to download after a
+// new deploy) from blanking the whole app. resetKey: clear the error on navigation.
+export class ErrorBoundary extends Component {
+  state = { error: null };
+
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+
+  componentDidUpdate(prev) {
+    if (this.state.error && prev.resetKey !== this.props.resetKey) this.setState({ error: null });
+  }
+
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <Alert tone="danger">
+        This page could not be shown: {this.state.error.message}{' '}
+        <button type="button" className="btn btn-ghost btn-small" onClick={() => window.location.reload()}>Reload</button>
+      </Alert>
+    );
+  }
 }
 
 // Wraps a form submit: busy flag, top-level error and per-field errors from the API.
