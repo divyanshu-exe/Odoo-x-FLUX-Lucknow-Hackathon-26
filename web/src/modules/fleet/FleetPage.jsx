@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api } from '../../api.js';
+import { useAuth } from '../../auth.jsx';
 import { date, dateTime, label, rupees, todayIST, addDays } from '../../format.js';
 import { Alert, Badge, Button, Card, ErrorBox, Loading, Page, useAsync, useSubmit } from '../../ui.jsx';
 
@@ -7,6 +8,8 @@ const DOC_TONE = { EXPIRED: 'danger', DUE_SOON: 'warn', OK: 'success' };
 
 // Papers, services, fuel and breakdowns for every vehicle, with reminders before anything falls due.
 export default function FleetPage() {
+  const { hasPermission } = useAuth();
+  const canManageFleet = hasPermission('fleet:manage');
   const vehicles = useAsync(() => api.get('/fleet/vehicles'), []);
   const incidents = useAsync(() => api.get('/fleet/incidents'), []);
   const [checking, setChecking] = useState(null);
@@ -66,9 +69,15 @@ export default function FleetPage() {
                         <td><strong>{v.code}</strong><br /><span className="muted small">{v.reg_no} · {v.odometer_km.toLocaleString('en-IN')} km</span></td>
                         <td>
                           {v.documents.map((d) => (
-                            <button key={d.kind} type="button" className={`badge badge-${DOC_TONE[d.status]}`} style={{ border: 0, cursor: 'pointer' }} onClick={() => renew(v, d.kind)} title="Click to renew">
-                              {d.kind} {d.status === 'OK' ? '' : d.daysLeft < 0 ? 'expired' : `${d.daysLeft}d`}
-                            </button>
+                            canManageFleet ? (
+                              <button key={d.kind} type="button" className={`badge badge-${DOC_TONE[d.status]}`} style={{ border: 0, cursor: 'pointer' }} onClick={() => renew(v, d.kind)} title="Click to renew">
+                                {d.kind} {d.status === 'OK' ? '' : d.daysLeft < 0 ? 'expired' : `${d.daysLeft}d`}
+                              </button>
+                            ) : (
+                              <Badge key={d.kind} tone={DOC_TONE[d.status]}>
+                                {d.kind} {d.status === 'OK' ? '' : d.daysLeft < 0 ? 'expired' : `${d.daysLeft}d`}
+                              </Badge>
+                            )
                           ))}
                         </td>
                         <td>{v.km_per_litre ?? '—'}</td>
@@ -103,7 +112,7 @@ export default function FleetPage() {
                     <td>{date(i.reported_at)}</td>
                     <td><strong>{i.vehicle_code}</strong> · {label(i.kind)}<div className="muted small">{i.notes}</div></td>
                     <td>{i.lessons_moved + i.lessons_cancelled > 0 && `${i.lessons_moved} moved, ${i.lessons_cancelled} cancelled`}</td>
-                    <td>{i.status === 'OPEN' ? <Button small onClick={() => resolve(i)}>Mark fixed</Button> : <span className="small">{rupees(i.cost_paise)}</span>}</td>
+                    <td>{i.status === 'OPEN' ? (canManageFleet ? <Button small onClick={() => resolve(i)}>Mark fixed</Button> : <Badge tone="warn">Open</Badge>) : <span className="small">{rupees(i.cost_paise)}</span>}</td>
                   </tr>
                 ))}
               </tbody>

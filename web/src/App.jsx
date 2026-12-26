@@ -1,14 +1,18 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Route, Routes, matchPath, useLocation } from 'react-router-dom';
+import { ROLE_LABEL, ROLE_TONE, RequirePermission, useAuth } from './auth.jsx';
 import Home from './Home.jsx';
+import LoginPage from './modules/rbac/LoginPage.jsx';
 import { modules, routes } from './modules/registry.js';
+import { Badge, Button } from './ui.jsx';
 
 export default function App() {
   const location = useLocation();
+  const { user, loading, logout, hasAnyPermission } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => setMenuOpen(false), [location.pathname]);
 
-  // Public pages (parent progress link, shared dashboard) render without the staff menu.
+  // Public pages (parent progress link, shared dashboard) render without login or staff menu.
   const publicRoute = routes.find((r) => r.public && matchPath(r.path, location.pathname));
   if (publicRoute) {
     return (
@@ -20,6 +24,25 @@ export default function App() {
     );
   }
 
+  if (loading) {
+    return (
+      <div className="login-shell">
+        <p className="muted">Restoring your session…</p>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <LoginPage />;
+  }
+
+  const visibleModules = modules
+    .map((m) => ({
+      ...m,
+      visibleRoutes: m.routes.filter((r) => r.nav !== false && !r.public && hasAnyPermission(r.permissions)),
+    }))
+    .filter((m) => m.visibleRoutes.length > 0);
+
   return (
     <div className="shell">
       <header className="topbar">
@@ -29,16 +52,23 @@ export default function App() {
         </NavLink>
         <div className="topbar-right">
           <span className="topbar-pill">Pune Driving School · IST</span>
+          <div className="topbar-user">
+            <span className="small">{user.fullName}</span>
+            <Badge tone={ROLE_TONE[user.role] ?? 'neutral'}>{ROLE_LABEL[user.role] ?? user.role}</Badge>
+            <Button variant="ghost" small className="topbar-logout" onClick={logout}>
+              Sign out
+            </Button>
+          </div>
           <button type="button" className="menu-toggle" onClick={() => setMenuOpen((o) => !o)} aria-expanded={menuOpen}>
             Menu
           </button>
         </div>
       </header>
       <nav className={`sidebar ${menuOpen ? 'open' : ''}`}>
-        {modules.map((m) => (
+        {visibleModules.map((m) => (
           <div key={m.id} className="nav-group">
             <span className="nav-title">{m.title}</span>
-            {m.routes.filter((r) => r.nav !== false && !r.public).map((r) => (
+            {m.visibleRoutes.map((r) => (
               <NavLink key={r.path} to={r.path} className="nav-link">
                 {r.label}
               </NavLink>
@@ -50,7 +80,15 @@ export default function App() {
         <main className="content">
           <Routes>
             <Route path="/" element={<Home />} />
-            {routes.filter((r) => !r.public).map((r) => <Route key={r.path} path={r.path} element={r.element} />)}
+            {routes
+              .filter((r) => !r.public)
+              .map((r) => (
+                <Route
+                  key={r.path}
+                  path={r.path}
+                  element={<RequirePermission permissions={r.permissions}>{r.element}</RequirePermission>}
+                />
+              ))}
             <Route path="*" element={<p className="muted">Page not found.</p>} />
           </Routes>
         </main>
@@ -59,13 +97,13 @@ export default function App() {
             <span className="brand-mark footer-mark">L</span>
             <div>
               <strong>FirstGear Driving School</strong>
-              <span className="muted small"> · Pune · From first call to driving licence</span>
+              <span className="muted small"> · Pune · Signed in as {ROLE_LABEL[user.role] ?? user.role}</span>
             </div>
           </div>
           <div className="footer-links small">
             <NavLink to="/">Overview</NavLink>
-            {modules.map((m) => {
-              const firstRoute = m.routes.find((r) => r.nav !== false && !r.public);
+            {visibleModules.map((m) => {
+              const firstRoute = m.visibleRoutes[0];
               return firstRoute ? (
                 <NavLink key={m.id} to={firstRoute.path}>
                   {m.title}

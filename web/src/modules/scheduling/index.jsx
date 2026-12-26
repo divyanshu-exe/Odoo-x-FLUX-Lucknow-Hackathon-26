@@ -7,7 +7,7 @@ export default {
   order: 10,
   title: 'Timetable',
   routes: [
-    { path: '/timetable', label: 'Timetable board', element: <TimetablePage /> },
-    { path: '/book', label: 'Book a lesson', element: <BookLessonPage /> },
+    { path: '/timetable', label: 'Timetable board', element: <TimetablePage />, permissions: ['scheduling:manage', 'fleet:read'] },
+    { path: '/book', label: 'Book a lesson', element: <BookLessonPage />, permissions: ['scheduling:book'] },
   ],
 };

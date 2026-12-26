@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../api.js';
+import { useAuth } from '../../auth.jsx';
 import { label, time, todayIST } from '../../format.js';
 import { Alert, Badge, Button, Card, Empty, ErrorBox, Field, Loading, Page, useAsync, useSubmit } from '../../ui.jsx';
 
@@ -7,8 +8,10 @@ const RATING_HELP = { 1: 'Introduced', 2: 'Needs help', 3: 'Mostly on own', 4: '
 
 // Instructor's phone screen: today's lessons, then rate what was practised (under a minute).
 export default function RateLessonPage() {
+  const { user } = useAuth();
+  const isInstructor = user.role === 'INSTRUCTOR' && Boolean(user.instructorId);
   const instructors = useAsync(() => api.get('/scheduling/instructors'), []);
-  const [instructorId, setInstructorId] = useState(null);
+  const [instructorId, setInstructorId] = useState(() => (isInstructor ? user.instructorId : null));
   const [date, setDate] = useState(todayIST());
   const [lessonId, setLessonId] = useState(null);
   const day = useAsync(() => (instructorId ? api.get('/progress/instructor-day', { instructorId, date }) : Promise.resolve([])), [instructorId, date]);
@@ -17,10 +20,14 @@ export default function RateLessonPage() {
     <Page title="After the lesson" subtitle="Instructor view: rate each skill practised, 1 to 4. Any instructor sees it next time.">
       <Card>
         <div className="row">
-          <select value={instructorId ?? ''} onChange={(e) => { setInstructorId(Number(e.target.value) || null); setLessonId(null); }}>
-            <option value="">I am…</option>
-            {(instructors.data ?? []).map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
-          </select>
+          {isInstructor ? (
+            <strong>{user.fullName}</strong>
+          ) : (
+            <select value={instructorId ?? ''} onChange={(e) => { setInstructorId(Number(e.target.value) || null); setLessonId(null); }}>
+              <option value="">I am…</option>
+              {(instructors.data ?? []).map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
+            </select>
+          )}
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
         </div>
         <Loading state={day}>

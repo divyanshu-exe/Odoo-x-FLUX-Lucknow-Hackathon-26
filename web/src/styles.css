@@ -64,6 +64,15 @@ a { color: var(--brand); text-decoration-thickness: 1px; text-underline-offset: 
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
 }
 .topbar-right { display: flex; align-items: center; gap: 10px; }
+.topbar-user { display: flex; align-items: center; gap: 8px; padding-left: 8px; border-left: 1px solid rgba(255, 255, 255, 0.25); }
+.topbar-logout { color: #fff !important; border-color: rgba(255, 255, 255, 0.45) !important; }
+.topbar-logout:hover:not(:disabled) { background: rgba(255, 255, 255, 0.14) !important; }
+.login-shell { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: var(--bg); }
+.login-wrap { width: 100%; max-width: 480px; display: flex; flex-direction: column; gap: 16px; }
+.login-brand { display: flex; align-items: center; gap: 12px; }
+.login-brand .brand-mark { width: 40px; height: 40px; font-size: 1.25rem; }
+.demo-account-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.demo-account-row:last-child { border-bottom: 0; padding-bottom: 0; }
 .topbar-pill {
   font-size: 0.78rem;
   font-weight: 600;
