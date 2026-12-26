@@ -10,10 +10,10 @@ export default {
   order: 30,
   title: 'Learning',
   routes: [
-    { path: '/instructor', label: 'After the lesson', element: <RateLessonPage /> },
-    { path: '/progress', label: 'Learner progress', element: <ProgressPage /> },
-    { path: '/practice', label: 'LL practice test', element: <MockTestPage /> },
-    { path: '/licence', label: 'Licence timeline', element: <LicencePage /> },
+    { path: '/instructor', label: 'After the lesson', element: <RateLessonPage />, permissions: ['progress:rate'] },
+    { path: '/progress', label: 'Learner progress', element: <ProgressPage />, permissions: ['progress:read'] },
+    { path: '/practice', label: 'LL practice test', element: <MockTestPage />, permissions: ['progress:practice'] },
+    { path: '/licence', label: 'Licence timeline', element: <LicencePage />, permissions: ['licence:read'] },
     { path: '/p/:token', label: 'Parent view', element: <PublicProgressPage />, public: true },
   ],
 };

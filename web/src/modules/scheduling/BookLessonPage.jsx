@@ -1,18 +1,30 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../../api.js';
+import { useAuth } from '../../auth.jsx';
 import { addDays, dateTime, label, rupees, time, todayIST } from '../../format.js';
 import { Alert, Badge, Button, Card, Empty, ErrorBox, Field, Loading, Page, useAsync, useSubmit } from '../../ui.jsx';
 
 export default function BookLessonPage() {
+  const { user, hasPermission } = useAuth();
+  const isLearner = user.role === 'LEARNER';
+  const canManage = hasPermission('scheduling:manage');
   const [q, setQ] = useState('');
   const [learner, setLearner] = useState(null);
   const [date, setDate] = useState(addDays(todayIST(), 1));
   const [pickup, setPickup] = useState(false);
   const [allowDark, setAllowDark] = useState(false);
   const [instructorId, setInstructorId] = useState('');
+  const [weeks, setWeeks] = useState(1);
   const [slots, setSlots] = useState(null);
   const [notice, setNotice] = useState(null);
   const learners = useAsync(() => api.get('/scheduling/learners', { q }), [q]);
+  useEffect(() => {
+    if (isLearner && learners.data?.length && !learner) {
+      const self = learners.data[0];
+      setLearner(self);
+      setInstructorId(self.preferred_instructor_id ? String(self.preferred_instructor_id) : '');
+    }
+  }, [isLearner, learners.data, learner]);
   const instructors = useAsync(() => api.get('/scheduling/instructors'), []);
   const lessons = useAsync(() => (learner ? api.get(`/learners/${learner.id}/lessons`) : Promise.resolve(null)), [learner?.id]);
   const selectedInstructorId = instructorId ? Number(instructorId) : undefined;
@@ -28,16 +40,25 @@ export default function BookLessonPage() {
     learners.reload();
   });
   const book = useSubmit(async (slot, confirmExtraCharge = false) => {
+    const payload = {
+      learnerId: learner.id,
+      startsAt: slot.starts_at,
+      pickup,
+      allowDark,
+      confirmExtraCharge,
+      instructorId: selectedInstructorId,
+    };
     try {
-      const r = await api.post('/lessons', {
-        learnerId: learner.id,
-        startsAt: slot.starts_at,
-        pickup,
-        allowDark,
-        confirmExtraCharge,
-        instructorId: selectedInstructorId,
-      });
-      setNotice({ tone: 'success', text: `Booked ${label(r.kind)} lesson at ${time(r.lesson.starts_at)} with ${r.lesson.instructor_name} in ${r.lesson.vehicle_code}. SMS queued.` });
+      if (weeks > 1) {
+        const r = await api.post('/lessons/recurring', { ...payload, weeks });
+        setNotice({
+          tone: 'success',
+          text: `Booked ${r.count} weekly lessons starting ${dateTime(r.lessons[0].starts_at)}. SMS confirmations queued.`,
+        });
+      } else {
+        const r = await api.post('/lessons', payload);
+        setNotice({ tone: 'success', text: `Booked ${label(r.kind)} lesson at ${time(r.lesson.starts_at)} with ${r.lesson.instructor_name} in ${r.lesson.vehicle_code}. SMS queued.` });
+      }
       setSlots(null);
       lessons.reload();
       learners.reload();
@@ -62,42 +83,44 @@ export default function BookLessonPage() {
   return (
     <Page title="Book a lesson" subtitle="Learners and staff see only times when an instructor and a vehicle are both free.">
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
-      <div className="grid grid-2">
-        <Card title="1. Learner">
-          <input placeholder="Search name or phone" value={q} onChange={(e) => setQ(e.target.value)} />
-          <Loading state={learners}>
-            {(list) =>
-              list.length ? (
-                <div className="table-wrap">
-                  <table>
-                    <tbody>
-                      {list.map((l) => (
-                        <tr
-                          key={l.id}
-                          className={learner?.id === l.id ? 'highlight' : ''}
-                          onClick={() => {
-                            setLearner(l);
-                            setInstructorId(l.preferred_instructor_id ? String(l.preferred_instructor_id) : '');
-                            setSlots(null);
-                          }}
-                          style={{ cursor: 'pointer' }}
-                        >
-                          <td><strong>{l.full_name}</strong><br /><span className="muted small">{l.phone}</span></td>
-                          <td>{l.course_name ?? <Badge>No course</Badge>}</td>
-                          <td className="right">{l.lessons_included ? `${l.used}/${l.lessons_included} used` : ''}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <Empty>No learners found.</Empty>
-              )
-            }
-          </Loading>
-        </Card>
+      <div className={isLearner ? '' : 'grid grid-2'}>
+        {!isLearner && (
+          <Card title="1. Learner">
+            <input placeholder="Search name or phone" value={q} onChange={(e) => setQ(e.target.value)} />
+            <Loading state={learners}>
+              {(list) =>
+                list.length ? (
+                  <div className="table-wrap">
+                    <table>
+                      <tbody>
+                        {list.map((l) => (
+                          <tr
+                            key={l.id}
+                            className={learner?.id === l.id ? 'highlight' : ''}
+                            onClick={() => {
+                              setLearner(l);
+                              setInstructorId(l.preferred_instructor_id ? String(l.preferred_instructor_id) : '');
+                              setSlots(null);
+                            }}
+                            style={{ cursor: 'pointer' }}
+                          >
+                            <td><strong>{l.full_name}</strong><br /><span className="muted small">{l.phone}</span></td>
+                            <td>{l.course_name ?? <Badge>No course</Badge>}</td>
+                            <td className="right">{l.lessons_included ? `${l.used}/${l.lessons_included} used` : ''}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <Empty>No learners found.</Empty>
+                )
+              }
+            </Loading>
+          </Card>
+        )}
 
-        <Card title="2. Day and options">
+        <Card title={isLearner ? 'Book your lesson' : '2. Day and options'}>
           {!learner ? (
             <Empty>Pick a learner first.</Empty>
           ) : (
@@ -143,8 +166,18 @@ export default function BookLessonPage() {
                     </Button>
                   </div>
                 </Field>
+                <Field label="Repeat weekly">
+                  <select value={weeks} onChange={(e) => setWeeks(Number(e.target.value))}>
+                    <option value={1}>Single lesson</option>
+                    {[2, 3, 4, 6, 8].map((w) => (
+                      <option key={w} value={w}>{w} weeks</option>
+                    ))}
+                  </select>
+                </Field>
                 <label className="check"><input type="checkbox" checked={pickup} onChange={(e) => setPickup(e.target.checked)} /> Home pick-up</label>
-                <label className="check"><input type="checkbox" checked={allowDark} onChange={(e) => setAllowDark(e.target.checked)} /> Staff override: allow dark slots</label>
+                {canManage && (
+                  <label className="check"><input type="checkbox" checked={allowDark} onChange={(e) => setAllowDark(e.target.checked)} /> Staff override: allow dark slots</label>
+                )}
               </div>
               <ErrorBox error={find.error ?? savePreferred.error} />
               <Button busy={find.busy} onClick={() => find.submit()}>Find free slots</Button>

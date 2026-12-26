@@ -1,6 +1,8 @@
 import { Router } from 'express';
-import { HttpError, registerConstraintMessages } from '../../errors.js';
+import { query } from '../../db.js';
+import { forbidden, HttpError, notFound, registerConstraintMessages } from '../../errors.js';
 import { id, isoDate, isoDateTime, paise, personName, phone, queryBool, z } from '../../validate.js';
+import { requireAuth, requirePermission, requireSelfLearnerOrPermission } from '../rbac/middleware.js';
 import * as billing from './billing.js';
 import * as svc from './service.js';
 
@@ -13,7 +15,7 @@ registerConstraintMessages({
 
 const router = Router();
 
-router.get('/courses', async (req, res) => res.json(await svc.listCourses()));
+router.get('/courses', requireAuth, async (req, res) => res.json(await svc.listCourses()));
 
 // ---------------------------------------------------------------- enquiries
 
@@ -34,7 +36,7 @@ const enquirySchema = z
   .refine((e) => !e.hasLl || e.llNumber, { path: ['llNumber'], message: "Enter the learner's licence number" })
   .refine((e) => e.source === 'MISSED_CALL' || e.vehicleWanted, { path: ['vehicleWanted'], message: 'Choose car or scooter' });
 
-router.get('/enquiries', async (req, res) => {
+router.get('/enquiries', requirePermission('enrolment:write'), async (req, res) => {
   const filters = z
     .object({
       status: z.enum(['NEW', 'CONTACTED', 'TRIAL_BOOKED', 'TRIAL_DONE', 'ENROLLED', 'LOST']).optional(),
@@ -44,11 +46,11 @@ router.get('/enquiries', async (req, res) => {
   res.json(await svc.listEnquiries({ status: filters.status, overdueOnly: filters.overdue }));
 });
 
-router.post('/enquiries', async (req, res) => {
+router.post('/enquiries', requirePermission('enrolment:write'), async (req, res) => {
   res.status(201).json(await svc.createEnquiry(enquirySchema.parse(req.body)));
 });
 
-router.patch('/enquiries/:id', async (req, res) => {
+router.patch('/enquiries/:id', requirePermission('enrolment:write'), async (req, res) => {
   const input = z
     .object({
       status: z.enum(['NEW', 'CONTACTED', 'LOST']).optional(),
@@ -62,14 +64,14 @@ router.patch('/enquiries/:id', async (req, res) => {
   res.json(await svc.updateEnquiry(id.parse(req.params.id), input));
 });
 
-router.post('/enquiries/:id/trial', async (req, res) => {
+router.post('/enquiries/:id/trial', requirePermission('enrolment:write'), async (req, res) => {
   const input = z.object({ startsAt: isoDateTime, pickup: z.boolean().default(false) }).parse(req.body);
   res.status(201).json(await svc.bookTrial(id.parse(req.params.id), input));
 });
 
 // ---------------------------------------------------------------- enrolment
 
-router.get('/eligibility', async (req, res) => {
+router.get('/eligibility', requirePermission('enrolment:write'), async (req, res) => {
   const { dob } = z.object({ dob: isoDate }).parse(req.query);
   res.json(svc.eligibility(dob));
 });
@@ -95,26 +97,38 @@ const enrolSchema = z.object({
   signaturePng: z.string().startsWith('data:image/png;base64,', 'Please sign in the box').max(500_000),
 });
 
-router.post('/enrolments', async (req, res) => {
+router.post('/enrolments', requirePermission('enrolment:write'), async (req, res) => {
   res.status(201).json(await svc.enrol(enrolSchema.parse(req.body), req.get('user-agent')));
 });
 
 // ---------------------------------------------------------------- learners
 
-router.get('/learners/search', async (req, res) => {
+router.get('/learners/search', requirePermission('enrolment:read'), async (req, res) => {
   const { q } = z.object({ q: z.string().trim().min(1).max(60) }).parse(req.query);
   res.json(await svc.searchLearners(q));
 });
 
-router.get('/learners/:id/profile', async (req, res) => res.json(await svc.learnerProfile(id.parse(req.params.id))));
-router.get('/learners/:id/history', async (req, res) => res.json(await svc.learnerHistory(id.parse(req.params.id))));
-router.get('/learners/:id/account', async (req, res) => res.json(await billing.learnerAccount(id.parse(req.params.id))));
+router.get('/learners/:id/profile', requireSelfLearnerOrPermission('enrolment:read'), async (req, res) => res.json(await svc.learnerProfile(id.parse(req.params.id))));
+router.get('/learners/:id/history', requireSelfLearnerOrPermission('enrolment:read'), async (req, res) => res.json(await svc.learnerHistory(id.parse(req.params.id))));
+router.get('/learners/:id/account', requireSelfLearnerOrPermission('enrolment:read'), async (req, res) => res.json(await billing.learnerAccount(id.parse(req.params.id))));
 
 // ---------------------------------------------------------------- billing
 
-router.get('/invoices/:id', async (req, res) => res.json(await billing.getInvoice(id.parse(req.params.id))));
+router.get('/invoices/:id', requireAuth, async (req, res) => {
+  const invoiceId = id.parse(req.params.id);
+  if (req.user.role === 'LEARNER') {
+    const { rows } = await query('SELECT learner_id FROM invoice WHERE id = $1', [invoiceId]);
+    if (!rows.length) throw notFound('Invoice');
+    if (rows[0].learner_id !== req.user.learnerId) {
+      throw forbidden('Learners can only view their own invoices.');
+    }
+  } else if (!req.user.permissions.includes('billing:read')) {
+    throw forbidden('Requires permission: billing:read.');
+  }
+  res.json(await billing.getInvoice(invoiceId));
+});
 
-router.post('/payments', async (req, res) => {
+router.post('/payments', requirePermission('billing:write'), async (req, res) => {
   const input = z
     .object({
       learnerId: id,
@@ -127,9 +141,9 @@ router.post('/payments', async (req, res) => {
   res.status(201).json(await billing.recordPayment(input));
 });
 
-router.get('/dues', async (req, res) => res.json(await billing.dues()));
+router.get('/dues', requirePermission('billing:read'), async (req, res) => res.json(await billing.dues()));
 
-router.post('/billing/run', async (req, res) => res.json({ billed: await billing.billUsedLessons() }));
+router.post('/billing/run', requirePermission('billing:write'), async (req, res) => res.json({ billed: await billing.billUsedLessons() }));
 
 // ---------------------------------------------------------------- httpSMS webhook
 

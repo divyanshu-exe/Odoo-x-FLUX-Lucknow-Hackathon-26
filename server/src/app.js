@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { errorHandler } from './errors.js';
+import { attachUser } from './modules/rbac/middleware.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -12,6 +13,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 export async function createApp() {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
+  app.use('/api', attachUser);
 
   const loaded = [];
   const jobs = [];

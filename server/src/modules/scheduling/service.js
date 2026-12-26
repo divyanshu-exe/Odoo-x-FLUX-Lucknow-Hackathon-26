@@ -17,14 +17,63 @@ function haversineKm(lat1, lng1, lat2, lng2) {
   return 6371 * 2 * Math.asin(Math.sqrt(a));
 }
 
-// Drive time from the school to the learner's pick-up point. Roads are about
-// 1.4x the straight line; city speed comes from settings. (Next step: OSRM.)
-export async function pickupTravelMinutes(lat, lng) {
-  if (lat == null || lng == null) return 15;
-  const school = await getSchool();
+function clampTravelMinutes(rawMinutes) {
+  return Math.min(60, Math.max(10, Math.ceil(rawMinutes / 5) * 5));
+}
+
+// Road travel time via OSRM, falling back to Haversine (1.4x road factor)
+// when offline or if the routing service times out.
+export async function roadTravelMinutes(fromLat, fromLng, toLat, toLng) {
+  if (fromLat == null || fromLng == null || toLat == null || toLng == null) return 15;
+  try {
+    const url =
+      `https://router.project-osrm.org/route/v1/driving/` +
+      `${fromLng},${fromLat};${toLng},${toLat}?overview=false`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
+    if (res.ok) {
+      const data = await res.json();
+      const durationSec = data?.routes?.[0]?.duration;
+      if (typeof durationSec === 'number' && durationSec > 0) {
+        return clampTravelMinutes(durationSec / 60);
+      }
+    }
+  } catch {
+    // Offline or OSRM unavailable: fall back to Haversine estimate below.
+  }
   const speed = Number(await getSetting('pickup_speed_kmh', 18));
-  const minutes = ((haversineKm(school.lat, school.lng, lat, lng) * 1.4) / speed) * 60;
-  return Math.min(60, Math.max(10, Math.ceil(minutes / 5) * 5));
+  const minutes = ((haversineKm(fromLat, fromLng, toLat, toLng) * 1.4) / speed) * 60;
+  return clampTravelMinutes(minutes);
+}
+
+// Drive time from `origin` (defaults to the school) to the learner's pick-up point.
+export async function pickupTravelMinutes(lat, lng, origin = null) {
+  if (lat == null || lng == null) return 15;
+  const from = origin?.lat != null && origin?.lng != null ? origin : await getSchool();
+  return roadTravelMinutes(from.lat, from.lng, lat, lng);
+}
+
+// If the instructor finished a pick-up lesson within 90 minutes before this
+// slot, start the next pick-up drive from that learner's location.
+async function previousDropoffOrigin(db, instructorId, startsAt) {
+  const { rows } = await db.query(
+    `SELECT l.pickup, p.pickup_lat, p.pickup_lng
+     FROM lesson l
+     JOIN learner ln ON ln.id = l.learner_id
+     JOIN person p ON p.id = ln.person_id
+     WHERE l.instructor_id = $1
+       AND l.status IN ('BOOKED', 'DONE')
+       AND l.ends_at <= $2
+       AND l.ends_at >= ($2::timestamptz - INTERVAL '90 minutes')
+       AND (l.ends_at AT TIME ZONE 'Asia/Kolkata')::date = ($2::timestamptz AT TIME ZONE 'Asia/Kolkata')::date
+     ORDER BY l.ends_at DESC
+     LIMIT 1`,
+    [instructorId, startsAt]
+  );
+  const prev = rows[0];
+  if (prev?.pickup && prev.pickup_lat != null && prev.pickup_lng != null) {
+    return { lat: Number(prev.pickup_lat), lng: Number(prev.pickup_lng) };
+  }
+  return null;
 }
 
 async function resourceId(db, kind, refId) {
@@ -211,8 +260,11 @@ export async function bookLesson(input, client = null) {
     }
 
     const endsAt = new Date(startsAt.getTime() + plan.minutes * 60_000);
-    const travel = input.pickup ? await pickupTravelMinutes(ctx.pickup_lat, ctx.pickup_lng) : 0;
-    const from = new Date(startsAt.getTime() - travel * 60_000);
+    const initialOrigin = input.pickup && input.instructorId
+      ? await previousDropoffOrigin(db, input.instructorId, startsAt)
+      : null;
+    let travel = input.pickup ? await pickupTravelMinutes(ctx.pickup_lat, ctx.pickup_lng, initialOrigin) : 0;
+    let from = new Date(startsAt.getTime() - travel * 60_000);
 
     // Beginners do not drive in the dark (sunrise/sunset from Open-Meteo).
     if (!input.allowDark && (await isBeginner(ctx, plan.kind))) {
@@ -234,6 +286,18 @@ export async function bookLesson(input, client = null) {
         });
     if (!instructor) throw conflict(womanOnly ? 'No woman instructor is free at that time.' : 'No instructor is free at that time.');
 
+    if (input.pickup && !input.instructorId) {
+      const dropoffOrigin = await previousDropoffOrigin(db, instructor.id, startsAt);
+      if (dropoffOrigin) {
+        const nextTravel = await pickupTravelMinutes(ctx.pickup_lat, ctx.pickup_lng, dropoffOrigin);
+        if (nextTravel !== travel) {
+          travel = nextTravel;
+          from = new Date(startsAt.getTime() - travel * 60_000);
+          await checkInstructor(db, instructor.id, plan.vehicleKind, womanOnly, from, endsAt);
+        }
+      }
+    }
+
     const vehicle = input.vehicleId
       ? await checkVehicle(db, input.vehicleId, plan.vehicleKind)
       : await findFreeVehicle(db, { vehicleKind: plan.vehicleKind, from, to: endsAt, prefer: usual.vehicle_id });
@@ -250,6 +314,30 @@ export async function bookLesson(input, client = null) {
       await queueMessage(db, { phone: ctx.phone, template: 'lesson_booked', body: bookedText(view) });
     }
     return { lesson: view, kind: plan.kind, pricePaise: plan.pricePaise, travelMinutes: travel };
+  });
+}
+
+// Books `weeks` consecutive weekly lessons at the same weekday & time inside
+// one transaction: if any week clashes or fails validation, all are rolled back.
+export async function bookRecurringLessons({ weeks, ...input }) {
+  const count = Number(weeks);
+  if (!Number.isInteger(count) || count < 2 || count > 12) {
+    throw badRequest('Choose between 2 and 12 weeks for recurring bookings.');
+  }
+  const baseStart = new Date(input.startsAt);
+  if (Number.isNaN(baseStart.getTime())) throw badRequest('Invalid start time.');
+
+  return withTransaction(async (db) => {
+    const booked = [];
+    for (let w = 0; w < count; w++) {
+      const startsAt = new Date(baseStart.getTime() + w * 7 * 86_400_000).toISOString();
+      booked.push(await bookLesson({ ...input, startsAt }, db));
+    }
+    return {
+      count: booked.length,
+      lessons: booked.map((b) => b.lesson),
+      totalPricePaise: booked.reduce((sum, b) => sum + b.pricePaise, 0),
+    };
   });
 }
 

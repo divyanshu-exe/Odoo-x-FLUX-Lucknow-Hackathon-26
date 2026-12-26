@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api.js';
+import { useAuth } from '../../auth.jsx';
 import { label } from '../../format.js';
 import { Alert, Badge, Button, Card, ErrorBox, Page, useSubmit } from '../../ui.jsx';
 import LearnerPicker from './LearnerPicker.jsx';
 
 // Same format as the Maharashtra LL test: 15 questions, 30 seconds each, pass at 9.
 export default function MockTestPage() {
-  const [learnerId, setLearnerId] = useState(null);
+  const { user } = useAuth();
+  const isLearner = user.role === 'LEARNER' && Boolean(user.learnerId);
+  const [learnerId, setLearnerId] = useState(() => (isLearner ? user.learnerId : null));
   const [test, setTest] = useState(null);
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState([]);
@@ -54,7 +57,7 @@ export default function MockTestPage() {
     <Page title="LL practice test" subtitle="15 questions, 30 seconds each, 9 correct to pass: the same format as the real test.">
       {!test || result ? (
         <Card>
-          <LearnerPicker value={learnerId} onChange={setLearnerId} />
+          {!isLearner && <LearnerPicker value={learnerId} onChange={setLearnerId} />}
           <ErrorBox error={start.error} />
           <div><Button disabled={!learnerId} busy={start.busy} onClick={() => start.submit()}>{result ? 'Try again' : 'Start test'}</Button></div>
         </Card>

@@ -1,15 +1,18 @@
 import { useState } from 'react';
 import { api } from '../../api.js';
+import { useAuth } from '../../auth.jsx';
 import { dateTime, label } from '../../format.js';
 import { Alert, Badge, Button, Card, Empty, Loading, Page, useAsync } from '../../ui.jsx';
 import LearnerPicker from './LearnerPicker.jsx';
 import ProgressView from './ProgressView.jsx';
 
 export default function ProgressPage() {
-  const [learnerId, setLearnerId] = useState(null);
+  const { user } = useAuth();
+  const isLearner = user.role === 'LEARNER' && Boolean(user.learnerId);
+  const [learnerId, setLearnerId] = useState(() => (isLearner ? user.learnerId : null));
   return (
     <Page title="Learner progress" subtitle="The skill passport survives instructor changes. Parents can see it if the learner agrees.">
-      <Card><LearnerPicker value={learnerId} onChange={setLearnerId} /></Card>
+      {!isLearner && <Card><LearnerPicker value={learnerId} onChange={setLearnerId} /></Card>}
       {learnerId ? <Detail key={learnerId} learnerId={learnerId} /> : <Empty>Choose a learner.</Empty>}
     </Page>
   );

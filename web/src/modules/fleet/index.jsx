@@ -9,10 +9,10 @@ export default {
   order: 40,
   title: 'Fleet and owner',
   routes: [
-    { path: '/fleet', label: 'Fleet', element: <FleetPage /> },
-    { path: '/fines', label: 'Traffic fines', element: <FinesPage /> },
-    { path: '/messages', label: 'Messages', element: <MessagesPage /> },
-    { path: '/dashboard', label: 'Owner dashboard', element: <DashboardPage /> },
+    { path: '/fleet', label: 'Fleet', element: <FleetPage />, permissions: ['fleet:read'] },
+    { path: '/fines', label: 'Traffic fines', element: <FinesPage />, permissions: ['fines:manage'] },
+    { path: '/messages', label: 'Messages', element: <MessagesPage />, permissions: ['messages:manage'] },
+    { path: '/dashboard', label: 'Owner dashboard', element: <DashboardPage />, permissions: ['dashboard:view'] },
     { path: '/share/:token', label: 'Shared dashboard', element: <SharedDashboardPage />, public: true },
   ],
 };

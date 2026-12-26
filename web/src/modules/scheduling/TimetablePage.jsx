@@ -1,11 +1,14 @@
 import { useState } from 'react';
 import { api } from '../../api.js';
+import { useAuth } from '../../auth.jsx';
 import { addDays, label, time, todayIST } from '../../format.js';
 import { Alert, Badge, Button, Card, Loading, Page, useAsync } from '../../ui.jsx';
 import { HOURS, place } from './timeline.js';
 
 // The whiteboard, replaced: every instructor (or vehicle) across 6 AM - 8 PM.
 export default function TimetablePage() {
+  const { user, hasPermission } = useAuth();
+  const canManage = hasPermission('scheduling:manage');
   const [date, setDate] = useState(todayIST());
   const [view, setView] = useState('instructors');
   const [selected, setSelected] = useState(null);
@@ -89,7 +92,7 @@ export default function TimetablePage() {
                     view={view}
                     board={b}
                     onSelect={setSelected}
-                    onSick={view === 'instructors' && date >= todayIST() ? () => markSick(r) : null}
+                    onSick={view === 'instructors' && date >= todayIST() && (canManage || user.instructorId === r.id) ? () => markSick(r) : null}
                   />
                 ))}
               </div>
@@ -105,10 +108,10 @@ export default function TimetablePage() {
           </p>
           {selected.status === 'BOOKED' && (
             <div className="row">
-              {new Date(selected.starts_at) > new Date() && (
+              {canManage && new Date(selected.starts_at) > new Date() && (
                 <Button variant="danger" onClick={() => lessonAction(selected, 'cancel')}>Cancel (school side, not counted)</Button>
               )}
-              {new Date(selected.starts_at) <= new Date() && (
+              {(canManage || user.instructorId === selected.instructor_id) && new Date(selected.starts_at) <= new Date() && (
                 <Button variant="ghost" onClick={() => lessonAction(selected, 'no-show')}>Mark no-show</Button>
               )}
             </div>
