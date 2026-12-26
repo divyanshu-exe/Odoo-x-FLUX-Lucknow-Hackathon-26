@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.env
+*.log
+.DS_Store
+# one-time setup scripts from the team plan (not part of the repo)
+setup-*.mjs

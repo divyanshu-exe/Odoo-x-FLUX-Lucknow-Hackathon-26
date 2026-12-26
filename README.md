@@ -1,6 +1,67 @@
-# Odoo-x-FLUX-Lucknow-Hackathon-26
+# FirstGear Driving School Management System
 
-Project repository for the Odoo x FLUX Lucknow Hackathon '26.
+One platform for a busy Pune driving school: from the first nervous phone call to the day the learner drives away with a licence.
+
+## What it does (mapped to the six scenes)
+
+| Scene | Where |
+|---|---|
+| A nervous beginner calls | **Front desk → Enquiries / Enrol / Learners**: every channel in one list with follow-up timers, trial lesson, one-click enrolment with phone signature, fuzzy search, full history |
+| The 7 AM rush | **Timetable**: 6 AM–8 PM board, self-booking of free slots, 3-hour late-cancel rule, 20-lesson countdown, extra lessons at ₹450, sick-instructor and garage reassignment, sunrise-aware slots, database-level no double booking |
+| Clutch, brake and the hill start | **Learning → After the lesson / Learner progress / LL practice test**: 1–4 skill ratings, notes that survive instructor changes, parent link (with consent), 15-question 30-second mock test, readiness checks |
+| From learner's licence to test day | **Learning → Licence timeline**: Kanban of every stage, 30-day / 6-month / 7-day rules enforced by a database trigger, test day reserves the car they practised in, fail and pass follow-ups |
+| "Car 7 won't start!" | **Fleet and owner → Fleet / Traffic fines**: papers with expiry blocking, services, fuel km/l, daily check, breakdown moves lessons and alerts the manager, e-challan SMS matched to whoever was driving |
+| The owner, end of month | **Owner dashboard**: income per course and stream, cash/card/UPI, dues, cost per car, first-try pass rate, enquiry conversion, instructor pay, share link, CSV, print |
+
+## Stack
+
+- **Backend:** Node.js 20+, Express 5, PostgreSQL 16 (`pg`), zod validation. Own backend and local database, no BaaS.
+- **Frontend:** React 18 + Vite, plain CSS design system (`web/src/styles.css`).
+- **Live data:** Open-Meteo sunrise/sunset (free, no key), httpSMS webhooks for missed calls and challan SMS, Server-side outbox for SMS/WhatsApp.
+
+## Run it
+
+```bash
+# 1. Database (Docker)
+docker compose up -d
+#    or native PostgreSQL 16:  CREATE USER firstgear WITH PASSWORD 'firstgear';
+#                              CREATE DATABASE firstgear OWNER firstgear;
+
+# 2. Install and load demo data
+npm run setup
+cp server/.env.example server/.env
+npm run db:reset          # drops everything, applies migrations, loads demo data
+
+# 3. Start (two terminals)
+npm run dev:server        # API on http://localhost:4000
+npm run dev:web           # app on http://localhost:5173
+```
+
+`npm run db:reset` builds demo data relative to today (a busy tomorrow morning, a learner's licence about to expire, Car 7's history), so run it again before a demo.
+
+## How the code is organised
+
+Each team member owns one module and never edits the others' files. The server loads every `server/src/modules/<name>/routes.js` automatically and the React app loads every `web/src/modules/<name>/index.jsx`, so Git merges do not conflict.
+
+```
+server/
+  db/migrations/000_base.sql            shared: extensions, settings, SMS outbox
+  db/migrations/010_scheduling.sql      A: people, vehicles, courses, lessons, resource_hold (EXCLUDE)
+  db/migrations/020_enrolment_billing   B: enquiries, consent, signed forms, GST invoices, payments
+  db/migrations/030_progress_licence    C: skills, ratings, question bank, mock tests, licence cases + guard trigger
+  db/migrations/040_fleet_dashboard     D: vehicle papers, services, fuel, checks, incidents, trips, fines
+  src/modules/scheduling   A    src/modules/enrolment   B
+  src/modules/progress     C    src/modules/fleet       D
+web/src/modules/<same names>    the pages for each module
+```
+
+## Key design decisions
+
+- **No double booking, enforced by PostgreSQL.** Every reservation (lesson, sick day, garage, breakdown) is a row in `resource_hold` with `EXCLUDE USING gist (resource_id WITH =, slot WITH &&)`. Two people booking the same instructor or car at the same moment cannot both succeed.
+- **Licence rules in the database.** A trigger on `test_booking` refuses a driving test before day 30 of the learner's licence, after it expires, or within 7 days of a fail.
+- **Money in paise**, GST 9% + 9% on school fees, government fees shown separately and not taxed, invoice numbers consecutive per financial year (`FG/26-27/000001`).
+- **Outbox for messages.** SMS are queued in the same transaction as the booking and sent by a worker (httpSMS) or by one click on WhatsApp.
+- **Validation in three layers:** React forms, zod on every API route, CHECK/UNIQUE/EXCLUDE constraints in PostgreSQL.
 
 ## Contributors
 
