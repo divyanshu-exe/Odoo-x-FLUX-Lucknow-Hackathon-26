@@ -7,9 +7,9 @@ One platform for a busy Pune driving school: from the first nervous phone call t
 | Scene | Where |
 |---|---|
 | A nervous beginner calls | **Front desk → Enquiries / Enrol / Learners**: every channel in one list with follow-up timers, trial lesson, one-click enrolment with phone signature, fuzzy search, full history |
-| The 7 AM rush | **Timetable**: 6 AM–8 PM board, self-booking of free slots, 3-hour late-cancel rule, 20-lesson countdown, extra lessons at ₹450, sick-instructor and garage reassignment, sunrise-aware slots, database-level no double booking |
+| The 7 AM rush | **Timetable**: 6 AM–8 PM Gantt board (by instructor or vehicle, pick-up travel, off-shift hours, darkness, live "now" line, zoom), self-booking of free slots, 3-hour late-cancel rule, 20-lesson countdown, extra lessons at ₹450, sick-instructor and garage reassignment, sunrise-aware slots, database-level no double booking |
 | Clutch, brake and the hill start | **Learning → After the lesson / Learner progress / LL practice test**: 1–4 skill ratings, notes that survive instructor changes, parent link (with consent), 15-question 30-second mock test, readiness checks |
-| From learner's licence to test day | **Learning → Licence timeline**: Kanban of every stage, 30-day / 6-month / 7-day rules enforced by a database trigger, test day reserves the car they practised in, fail and pass follow-ups |
+| From learner's licence to test day | **Learning → Licence timeline**: Gantt timeline of every learner's licence window (and a Kanban of every stage), 30-day / 6-month / 7-day rules enforced by a database trigger, test day reserves the car they practised in, fail and pass follow-ups |
 | "Car 7 won't start!" | **Fleet and owner → Fleet / Traffic fines**: papers with expiry blocking, services, fuel km/l, daily check, breakdown moves lessons and alerts the manager, e-challan SMS matched to whoever was driving |
 | The owner, end of month | **Owner dashboard**: income per course and stream, cash/card/UPI, dues, cost per car, first-try pass rate, enquiry conversion, instructor pay, share link, CSV, print |
 
@@ -37,7 +37,7 @@ npm run dev:server        # API on http://localhost:4000
 npm run dev:web           # app on http://localhost:5173
 ```
 
-`npm run db:reset` builds demo data relative to today (a busy tomorrow morning, a learner's licence about to expire, Car 7's history), so run it again before a demo.
+`npm run db:reset` builds demo data relative to today (a busy tomorrow morning, a learner's licence about to expire, Car 7's history), so run it again before a demo. To keep existing data and only apply new migration files, run `npm run db:migrate`.
 
 ## How the code is organised
 
@@ -50,9 +50,11 @@ server/
   db/migrations/020_enrolment_billing   B: enquiries, consent, signed forms, GST invoices, payments
   db/migrations/030_progress_licence    C: skills, ratings, question bank, mock tests, licence cases + guard trigger
   db/migrations/040_fleet_dashboard     D: vehicle papers, services, fuel, checks, incidents, trips, fines
+  db/migrations/050_performance.sql     shared: lookup indexes, per-learner balance views
   src/modules/scheduling   A    src/modules/enrolment   B
   src/modules/progress     C    src/modules/fleet       D
-web/src/modules/<same names>    the pages for each module
+web/src/modules/<same names>    the pages for each module (each page is its own lazy-loaded chunk)
+web/src/gantt.jsx               shared Gantt chart used by the timetable and the licence timeline
 ```
 
 ## Key design decisions
