@@ -10,6 +10,7 @@ export default function BookLessonPage() {
   const [pickup, setPickup] = useState(false);
   const [allowDark, setAllowDark] = useState(false);
   const [instructorId, setInstructorId] = useState('');
+  const [weeks, setWeeks] = useState(1);
   const [slots, setSlots] = useState(null);
   const [notice, setNotice] = useState(null);
   const learners = useAsync(() => api.get('/scheduling/learners', { q }), [q]);
@@ -28,16 +29,25 @@ export default function BookLessonPage() {
     learners.reload();
   });
   const book = useSubmit(async (slot, confirmExtraCharge = false) => {
+    const payload = {
+      learnerId: learner.id,
+      startsAt: slot.starts_at,
+      pickup,
+      allowDark,
+      confirmExtraCharge,
+      instructorId: selectedInstructorId,
+    };
     try {
-      const r = await api.post('/lessons', {
-        learnerId: learner.id,
-        startsAt: slot.starts_at,
-        pickup,
-        allowDark,
-        confirmExtraCharge,
-        instructorId: selectedInstructorId,
-      });
-      setNotice({ tone: 'success', text: `Booked ${label(r.kind)} lesson at ${time(r.lesson.starts_at)} with ${r.lesson.instructor_name} in ${r.lesson.vehicle_code}. SMS queued.` });
+      if (weeks > 1) {
+        const r = await api.post('/lessons/recurring', { ...payload, weeks });
+        setNotice({
+          tone: 'success',
+          text: `Booked ${r.count} weekly lessons starting ${dateTime(r.lessons[0].starts_at)}. SMS confirmations queued.`,
+        });
+      } else {
+        const r = await api.post('/lessons', payload);
+        setNotice({ tone: 'success', text: `Booked ${label(r.kind)} lesson at ${time(r.lesson.starts_at)} with ${r.lesson.instructor_name} in ${r.lesson.vehicle_code}. SMS queued.` });
+      }
       setSlots(null);
       lessons.reload();
       learners.reload();
@@ -142,6 +152,14 @@ export default function BookLessonPage() {
                       Save default
                     </Button>
                   </div>
+                </Field>
+                <Field label="Repeat weekly">
+                  <select value={weeks} onChange={(e) => setWeeks(Number(e.target.value))}>
+                    <option value={1}>Single lesson</option>
+                    {[2, 3, 4, 6, 8].map((w) => (
+                      <option key={w} value={w}>{w} weeks</option>
+                    ))}
+                  </select>
                 </Field>
                 <label className="check"><input type="checkbox" checked={pickup} onChange={(e) => setPickup(e.target.checked)} /> Home pick-up</label>
                 <label className="check"><input type="checkbox" checked={allowDark} onChange={(e) => setAllowDark(e.target.checked)} /> Staff override: allow dark slots</label>
