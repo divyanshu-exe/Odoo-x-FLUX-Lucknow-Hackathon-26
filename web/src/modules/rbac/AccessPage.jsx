@@ -62,7 +62,7 @@ export default function AccessPage() {
     <Page title="Users & Access" subtitle="Manage accounts, role assignments, permissions matrix, and security audit logs.">
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
 
-      <div className="grid grid-2">
+      <div className="grid access-grid">
         <Card title="Create user account">
           <ErrorBox error={create.error} />
           <div className="form-grid">

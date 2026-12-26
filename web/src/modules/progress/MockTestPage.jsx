@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { label } from '../../format.js';
-import { Alert, Badge, Button, Card, ErrorBox, Page, useSubmit } from '../../ui.jsx';
+import { Alert, Badge, Button, Card, ErrorBox, Page, ProgressBar, ProgressRing, useSubmit } from '../../ui.jsx';
 import LearnerPicker from './LearnerPicker.jsx';
 
 // Same format as the Maharashtra LL test: 15 questions, 30 seconds each, pass at 9.
@@ -56,18 +56,27 @@ export default function MockTestPage() {
   return (
     <Page title="LL practice test" subtitle="15 questions, 30 seconds each, 9 correct to pass: the same format as the real test.">
       {!test || result ? (
-        <Card>
+        <Card title={result ? 'Ready for another round?' : 'Before you start'}>
+          <div className="test-rules">
+            <div><strong>15</strong><span>questions on signs, rules, safety and documents</span></div>
+            <div><strong>30 s</strong><span>per question; unanswered counts as wrong</span></div>
+            <div><strong>9</strong><span>correct answers to pass</span></div>
+          </div>
           {!isLearner && <LearnerPicker value={learnerId} onChange={setLearnerId} />}
           <ErrorBox error={start.error} />
-          <div><Button disabled={!learnerId} busy={start.busy} onClick={() => start.submit()}>{result ? 'Try again' : 'Start test'}</Button></div>
+          <div><Button className="btn-lg" disabled={!learnerId} busy={start.busy} onClick={() => start.submit()}>{result ? 'Try again' : 'Start test'}</Button></div>
         </Card>
       ) : (
-        <Card title={`Question ${index + 1} of ${test.questions.length}`} actions={<span className={`timer ${left <= 10 ? 'low' : ''}`}>{left}s</span>}>
+        <Card title={`Question ${index + 1} of ${test.questions.length}`} actions={<span className={`timer ${left <= 10 ? 'low' : ''}`} aria-live="off">{left}s</span>}>
+          <ProgressBar value={index} max={test.questions.length} label={`Question ${index + 1} of ${test.questions.length}`} />
           <Badge>{label(test.questions[index].category)}</Badge>
           <p className="question">{test.questions[index].text}</p>
           <div className="options">
             {test.questions[index].options.map((o, i) => (
-              <button key={i} type="button" className="option" onClick={() => answer(i)} disabled={submit.busy}>{o}</button>
+              <button key={i} type="button" className="option" onClick={() => answer(i)} disabled={submit.busy}>
+                <span className="option-key" aria-hidden="true">{'ABCD'[i] ?? i + 1}</span>
+                <span>{o}</span>
+              </button>
             ))}
           </div>
           <p className="muted small">Answered {answers.length} so far.</p>
@@ -75,13 +84,19 @@ export default function MockTestPage() {
       )}
       {result && (
         <Card title={`Score ${result.score} / 15`}>
-          <Alert tone={result.passed ? 'success' : 'danger'}>
-            {result.passed ? 'Pass! ' : 'Not yet. '}You need {result.passMark} correct to pass.{result.timedOut ? ' (Time ran out.)' : ''}
-          </Alert>
+          <div className="score-ring-wrap">
+            <ProgressRing value={result.score} max={result.review.length || 15} label={`Score ${result.score} out of ${result.review.length || 15}`}>
+              <strong>{result.score}</strong>
+              <small>of {result.review.length || 15}</small>
+            </ProgressRing>
+            <Alert tone={result.passed ? 'success' : 'danger'}>
+              {result.passed ? 'Pass! ' : 'Not yet. '}You need {result.passMark} correct to pass.{result.timedOut ? ' (Time ran out.)' : ''}
+            </Alert>
+          </div>
           {result.review.map((r) => (
-            <div key={r.questionId} className="small" style={{ padding: '6px 0', borderBottom: '1px solid var(--border)' }}>
-              <Badge tone={r.correct ? 'success' : 'danger'}>{r.correct ? 'Correct' : 'Wrong'}</Badge> {r.text}
-              {!r.correct && <div className="muted">Answer: {r.options[r.answerIdx]}</div>}
+            <div key={r.questionId} className="review-item">
+              <span><Badge tone={r.correct ? 'success' : 'danger'}>{r.correct ? 'Correct' : 'Wrong'}</Badge> {r.text}</span>
+              {!r.correct && <span className="muted small">Answer: {r.options[r.answerIdx]}</span>}
             </div>
           ))}
         </Card>

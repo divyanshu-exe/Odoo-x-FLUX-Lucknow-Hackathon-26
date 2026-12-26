@@ -1,134 +1,51 @@
-import { Suspense, useEffect, useState } from 'react';
-import { NavLink, Navigate, Route, Routes, matchPath, useLocation } from 'react-router-dom';
-import { ROLE_HOME, ROLE_LABEL, ROLE_TONE, RequirePermission, useAuth } from './auth.jsx';
-import Home from './Home.jsx';
-import LoginPage from './modules/rbac/LoginPage.jsx';
-import { modules, routes } from './modules/registry.js';
-import { Badge, Button, ErrorBoundary } from './ui.jsx';
+import { Suspense, lazy } from 'react';
+import { matchPath, useLocation } from 'react-router-dom';
+import { useAuth } from './auth.jsx';
+import { routes } from './modules/registry.js';
+import { Splash } from './portals/shared.jsx';
+import { ErrorBoundary } from './ui.jsx';
 
-// The route table never changes at run time, so it is split once, not per render.
-const publicRoutes = routes.filter((r) => r.public);
-const staffRoutes = routes.filter((r) => !r.public);
-const pageLoading = <p className="muted">Loading…</p>;
+// Four front ends on one set of pages and one API:
+// - the public website for students and visitors (signed out),
+// - the student portal (LEARNER),
+// - the instructor app (INSTRUCTOR),
+// - the management console (OWNER and front desk STAFF).
+// Each is its own chunk, so a learner's phone never downloads the console.
+const PublicSite = lazy(() => import('./portals/public/PublicSite.jsx'));
+const TokenPageLayout = lazy(() => import('./portals/public/PublicSite.jsx').then((m) => ({ default: m.TokenPageLayout })));
+const StudentPortal = lazy(() => import('./portals/student/StudentPortal.jsx'));
+const InstructorPortal = lazy(() => import('./portals/instructor/InstructorPortal.jsx'));
+const ConsolePortal = lazy(() => import('./portals/console/ConsolePortal.jsx'));
+
+const PORTAL_BY_ROLE = {
+  LEARNER: StudentPortal,
+  INSTRUCTOR: InstructorPortal,
+  OWNER: ConsolePortal,
+  STAFF: ConsolePortal,
+};
+
+// Read-only pages opened from a link (parent progress, shared dashboard): no login.
+const tokenRoutes = routes.filter((r) => r.public);
 
 export default function App() {
   const location = useLocation();
-  const { user, loading, logout, hasAnyPermission } = useAuth();
-  const [menuOpen, setMenuOpen] = useState(false);
-  useEffect(() => setMenuOpen(false), [location.pathname]);
+  const { user, loading } = useAuth();
 
-  // Public pages (parent progress link, shared dashboard) render without login or staff menu.
-  if (publicRoutes.some((r) => matchPath(r.path, location.pathname))) {
-    return (
-      <main className="public-page">
-        <ErrorBoundary resetKey={location.pathname}>
-          <Suspense fallback={pageLoading}>
-            <Routes>
-              {publicRoutes.map((r) => <Route key={r.path} path={r.path} element={r.element} />)}
-            </Routes>
-          </Suspense>
-        </ErrorBoundary>
-      </main>
-    );
+  let content;
+  if (tokenRoutes.some((r) => matchPath(r.path, location.pathname))) {
+    content = <TokenPageLayout routes={tokenRoutes} />;
+  } else if (loading) {
+    return <Splash text="Restoring your session…" />;
+  } else if (!user) {
+    content = <PublicSite />;
+  } else {
+    const Portal = PORTAL_BY_ROLE[user.role] ?? ConsolePortal;
+    content = <Portal />;
   }
-
-  if (loading) {
-    return (
-      <div className="login-shell">
-        <p className="muted">Restoring your session…</p>
-      </div>
-    );
-  }
-
-  if (!user) {
-    return <LoginPage />;
-  }
-
-  const visibleModules = modules
-    .map((m) => ({
-      ...m,
-      visibleRoutes: m.routes.filter((r) => r.nav !== false && !r.public && hasAnyPermission(r.permissions)),
-    }))
-    .filter((m) => m.visibleRoutes.length > 0);
 
   return (
-    <div className="shell">
-      <header className="topbar">
-        <NavLink to="/" className="brand">
-          <span className="brand-mark">L</span>
-          <span>FirstGear</span>
-        </NavLink>
-        <div className="topbar-right">
-          <span className="topbar-pill">Pune Driving School · IST</span>
-          <div className="topbar-user">
-            <NavLink to="/account" className="topbar-account-link small">
-              {user.fullName}
-            </NavLink>
-            <Badge tone={ROLE_TONE[user.role] ?? 'neutral'}>{ROLE_LABEL[user.role] ?? user.role}</Badge>
-            <Button variant="ghost" small className="topbar-logout" onClick={logout}>
-              Sign out
-            </Button>
-          </div>
-          <button type="button" className="menu-toggle" onClick={() => setMenuOpen((o) => !o)} aria-expanded={menuOpen}>
-            Menu
-          </button>
-        </div>
-      </header>
-      <nav className={`sidebar ${menuOpen ? 'open' : ''}`}>
-        {visibleModules.map((m) => (
-          <div key={m.id} className="nav-group">
-            <span className="nav-title">{m.title}</span>
-            {m.visibleRoutes.map((r) => (
-              <NavLink key={r.path} to={r.path} className="nav-link">
-                {r.label}
-              </NavLink>
-            ))}
-          </div>
-        ))}
-      </nav>
-      <div className="main-area">
-        <main className="content">
-          <ErrorBoundary resetKey={location.pathname}>
-            <Suspense fallback={pageLoading}>
-              <Routes>
-                <Route path="/" element={<Home />} />
-                <Route path="/login" element={<Navigate to={ROLE_HOME[user.role] ?? '/'} replace />} />
-                {staffRoutes.map((r) => (
-                  <Route
-                    key={r.path}
-                    path={r.path}
-                    element={<RequirePermission permissions={r.permissions}>{r.element}</RequirePermission>}
-                  />
-                ))}
-                <Route path="*" element={<p className="muted">Page not found.</p>} />
-              </Routes>
-            </Suspense>
-          </ErrorBoundary>
-        </main>
-        <footer className="app-footer no-print">
-          <div className="footer-brand">
-            <span className="brand-mark footer-mark">L</span>
-            <div>
-              <strong>FirstGear Driving School</strong>
-              <span className="muted small"> · Pune · Signed in as {ROLE_LABEL[user.role] ?? user.role}</span>
-            </div>
-          </div>
-          <div className="footer-links small">
-            <NavLink to="/">Overview</NavLink>
-            {visibleModules.map((m) => {
-              const firstRoute = m.visibleRoutes[0];
-              return firstRoute ? (
-                <NavLink key={m.id} to={firstRoute.path}>
-                  {m.title}
-                </NavLink>
-              ) : null;
-            })}
-          </div>
-          <div className="footer-meta muted small">
-            © {new Date().getFullYear()} FirstGear · All times in IST
-          </div>
-        </footer>
-      </div>
-    </div>
+    <ErrorBoundary resetKey={user?.role ?? 'signed-out'}>
+      <Suspense fallback={<Splash />}>{content}</Suspense>
+    </ErrorBoundary>
   );
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { label, time, todayIST } from '../../format.js';
@@ -12,8 +13,10 @@ export default function RateLessonPage() {
   const isInstructor = user.role === 'INSTRUCTOR' && Boolean(user.instructorId);
   const instructors = useAsync(() => api.get('/scheduling/instructors'), []);
   const [instructorId, setInstructorId] = useState(() => (isInstructor ? user.instructorId : null));
-  const [date, setDate] = useState(todayIST());
-  const [lessonId, setLessonId] = useState(null);
+  // ?date=YYYY-MM-DD&lesson=ID (links from the instructor's Today screen) open that day and lesson.
+  const [params] = useSearchParams();
+  const [date, setDate] = useState(() => (/^\d{4}-\d{2}-\d{2}$/.test(params.get('date') ?? '') ? params.get('date') : todayIST()));
+  const [lessonId, setLessonId] = useState(() => Number(params.get('lesson')) || null);
   const day = useAsync(() => (instructorId ? api.get('/progress/instructor-day', { instructorId, date }) : Promise.resolve([])), [instructorId, date]);
 
   return (
@@ -72,7 +75,7 @@ function RatingSheet({ lessonId, onSaved }) {
     <Loading state={sheet}>
       {(s) => (
         <div className="grid grid-2">
-          <Card title={`${s.lesson.learner_name}: what to work on`}>
+          <Card title={`${s.lesson.learner_name}: what to work on`} className="rate-focus">
             <p>
               Lesson {s.progress.balance.used + (s.lesson.status === 'BOOKED' ? 1 : 0)} of {s.progress.balance.included || '—'} ·{' '}
               {s.progress.learner.course}

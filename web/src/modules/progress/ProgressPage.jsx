@@ -11,7 +11,14 @@ export default function ProgressPage() {
   const isLearner = user.role === 'LEARNER' && Boolean(user.learnerId);
   const [learnerId, setLearnerId] = useState(() => (isLearner ? user.learnerId : null));
   return (
-    <Page title="Learner progress" subtitle="The skill passport survives instructor changes. Parents can see it if the learner agrees.">
+    <Page
+      title={isLearner ? 'My progress' : 'Learner progress'}
+      subtitle={
+        isLearner
+          ? 'Your skill passport: every instructor rates the skills you practise, 1 to 4. Share it with a parent if you like.'
+          : 'The skill passport survives instructor changes. Parents can see it if the learner agrees.'
+      }
+    >
       {!isLearner && <Card><LearnerPicker value={learnerId} onChange={setLearnerId} /></Card>}
       {learnerId ? <Detail key={learnerId} learnerId={learnerId} /> : <Empty>Choose a learner.</Empty>}
     </Page>
@@ -41,9 +48,13 @@ function Detail({ learnerId }) {
                 {p.readiness.ll.ready ? <Badge tone="success">Ready</Badge> : <Badge tone="warn">Not yet</Badge>}
                 <span className="muted small"> last practice scores: {p.readiness.ll.lastScores.join(', ') || 'none'} / 15 (need 12+ three times)</span>
               </p>
-              {p.readiness.ll.topics.map((t) => (
-                <Badge key={t.category} tone={t.percent >= 60 ? 'success' : 'danger'}>{label(t.category)} {t.percent}%</Badge>
-              ))}
+              {p.readiness.ll.topics.length > 0 && (
+                <div className="row">
+                  {p.readiness.ll.topics.map((t) => (
+                    <Badge key={t.category} tone={t.percent >= 60 ? 'success' : 'danger'}>{label(t.category)} {t.percent}%</Badge>
+                  ))}
+                </div>
+              )}
               <p>
                 Driving test: {p.readiness.dl.ready ? <Badge tone="success">Ready</Badge> : <Badge tone="warn">Not yet</Badge>}
                 {p.readiness.dl.weak.length > 0 && <span className="muted small"> still below 3/4: {p.readiness.dl.weak.join(', ')}</span>}

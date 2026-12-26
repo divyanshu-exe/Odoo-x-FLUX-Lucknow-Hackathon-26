@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ROLE_LABEL, ROLE_TONE, useAuth } from '../../auth.jsx';
+import { initials } from '../../portals/shared.jsx';
 import { Alert, Badge, Button, Card, ErrorBox, Field, Page, useSubmit } from '../../ui.jsx';
 
 export default function AccountPage() {
@@ -16,29 +17,38 @@ export default function AccountPage() {
     setNotice('Password updated successfully.');
   });
 
+  const isLearner = user.role === 'LEARNER';
   return (
-    <Page title="My account" subtitle="Your signed-in role, active permissions, and password settings.">
+    <Page
+      title="My account"
+      subtitle={isLearner ? 'Your sign-in details and password.' : 'Your signed-in role, active permissions, and password settings.'}
+    >
       <div className="grid grid-2">
         <Card title="Profile & role">
-          <p>
-            <strong>{user.fullName}</strong>{' '}
-            <Badge tone={ROLE_TONE[user.role] ?? 'neutral'}>{ROLE_LABEL[user.role] ?? user.role}</Badge>
-          </p>
-          <p className="muted small">
-            Username: <code>@{user.username}</code>
-            {user.phone ? ` · Phone: ${user.phone}` : ''}
-            {user.email ? ` · Email: ${user.email}` : ''}
-          </p>
-          <div>
-            <div className="field-label" style={{ marginBottom: 6 }}>
-              Active permissions ({user.permissions.length})
-            </div>
-            <div className="row">
-              {user.permissions.map((p) => (
-                <Badge key={p} tone="info">{p}</Badge>
-              ))}
+          <div className="account-head">
+            <span className="avatar avatar-xl" aria-hidden="true">{initials(user.fullName)}</span>
+            <div>
+              <h2>{user.fullName}</h2>
+              <Badge tone={ROLE_TONE[user.role] ?? 'neutral'}>{ROLE_LABEL[user.role] ?? user.role}</Badge>
             </div>
           </div>
+          <dl className="account-facts">
+            <div><dt>Username</dt><dd><code>@{user.username}</code></dd></div>
+            {user.phone && <div><dt>Phone</dt><dd>{user.phone}</dd></div>}
+            {user.email && <div><dt>Email</dt><dd>{user.email}</dd></div>}
+          </dl>
+          {!isLearner && (
+            <div>
+              <div className="field-label" style={{ marginBottom: 6 }}>
+                Active permissions ({user.permissions.length})
+              </div>
+              <div className="row">
+                {user.permissions.map((p) => (
+                  <Badge key={p} tone="info">{p}</Badge>
+                ))}
+              </div>
+            </div>
+          )}
         </Card>
 
         <Card title="Change password">
