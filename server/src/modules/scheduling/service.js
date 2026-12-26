@@ -317,6 +317,30 @@ export async function bookLesson(input, client = null) {
   });
 }
 
+// Books `weeks` consecutive weekly lessons at the same weekday & time inside
+// one transaction: if any week clashes or fails validation, all are rolled back.
+export async function bookRecurringLessons({ weeks, ...input }) {
+  const count = Number(weeks);
+  if (!Number.isInteger(count) || count < 2 || count > 12) {
+    throw badRequest('Choose between 2 and 12 weeks for recurring bookings.');
+  }
+  const baseStart = new Date(input.startsAt);
+  if (Number.isNaN(baseStart.getTime())) throw badRequest('Invalid start time.');
+
+  return withTransaction(async (db) => {
+    const booked = [];
+    for (let w = 0; w < count; w++) {
+      const startsAt = new Date(baseStart.getTime() + w * 7 * 86_400_000).toISOString();
+      booked.push(await bookLesson({ ...input, startsAt }, db));
+    }
+    return {
+      count: booked.length,
+      lessons: booked.map((b) => b.lesson),
+      totalPricePaise: booked.reduce((sum, b) => sum + b.pricePaise, 0),
+    };
+  });
+}
+
 // Learner or school cancels. The database clock decides the 3-hour rule,
 // so changing the phone's time cannot dodge it.
 export async function cancelLesson(lessonId, by) {

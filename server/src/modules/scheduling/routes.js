@@ -63,6 +63,11 @@ router.post('/lessons', async (req, res) => {
   res.status(201).json(await svc.bookLesson(bookSchema.parse(req.body)));
 });
 
+router.post('/lessons/recurring', async (req, res) => {
+  const schema = bookSchema.extend({ weeks: z.coerce.number().int().min(2).max(12) });
+  res.status(201).json(await svc.bookRecurringLessons(schema.parse(req.body)));
+});
+
 router.post('/lessons/:id/cancel', async (req, res) => {
   const lessonId = id.parse(req.params.id);
   const { by } = z.object({ by: z.enum(['LEARNER', 'SCHOOL']).default('LEARNER') }).parse(req.body ?? {});
