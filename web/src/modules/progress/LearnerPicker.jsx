@@ -9,7 +9,7 @@ export default function LearnerPicker({ value, onChange }) {
   const list = useAsync((signal) => api.get('/scheduling/learners', { q: query }, { signal }), [query]);
   return (
     <div className="row">
-      <input placeholder="Search learner" value={q} onChange={(e) => setQ(e.target.value)} />
+      <input placeholder="Search learner name or phone" value={q} onChange={(e) => setQ(e.target.value)} />
       <select value={value ?? ''} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
         <option value="">Choose a learner…</option>
         {(list.data ?? []).map((l) => (

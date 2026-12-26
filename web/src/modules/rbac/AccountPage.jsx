@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ROLE_LABEL, ROLE_TONE, useAuth } from '../../auth.jsx';
 import { Avatar } from '../../portals/shared.jsx';
-import { Alert, Badge, Button, Card, ErrorBox, Field, Page, useSubmit } from '../../ui.jsx';
+import { Alert, Badge, Button, Card, ErrorBox, Field, Page, PasswordInput, useSubmit } from '../../ui.jsx';
 
 export default function AccountPage() {
   const { user, changePassword } = useAuth();
@@ -63,27 +63,29 @@ export default function AccountPage() {
             }}
           >
             <Field label="Current password" error={save.fields.currentPassword}>
-              <input
-                type="password"
+              <PasswordInput
                 value={form.currentPassword}
                 onChange={(e) => setForm({ ...form, currentPassword: e.target.value })}
+                placeholder="Enter current password"
+                autoComplete="current-password"
                 required
               />
             </Field>
             <Field label="New password" error={save.fields.newPassword}>
-              <input
-                type="password"
+              <PasswordInput
                 value={form.newPassword}
                 onChange={(e) => setForm({ ...form, newPassword: e.target.value })}
                 placeholder="Minimum 6 characters"
+                autoComplete="new-password"
                 required
               />
             </Field>
             <Field label="Confirm new password">
-              <input
-                type="password"
+              <PasswordInput
                 value={form.confirmPassword}
                 onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })}
+                placeholder="Re-enter new password"
+                autoComplete="new-password"
                 required
               />
             </Field>

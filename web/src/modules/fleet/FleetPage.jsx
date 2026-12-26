@@ -149,7 +149,7 @@ function DailyCheck({ vehicle, onClose, onDone }) {
         <label className="check"><input type="checkbox" checked={form.tyresOk} onChange={toggle('tyresOk')} /> Tyres</label>
       </div>
       <label className="check"><input type="checkbox" checked={form.includeTomorrow} onChange={toggle('includeTomorrow')} /> If it fails, also move tomorrow's lessons</label>
-      <input placeholder="Notes" aria-label="Notes" value={form.notes} onChange={(e) => { const notes = e.target.value; setForm((f) => ({ ...f, notes })); }} />
+      <input placeholder="e.g. Brake light dim, tyre pressure low" aria-label="Notes" value={form.notes} onChange={(e) => { const notes = e.target.value; setForm((f) => ({ ...f, notes })); }} />
       <ErrorBox error={save.error} />
       <div><Button busy={save.busy} onClick={() => save.submit()}>Save check</Button></div>
     </Card>

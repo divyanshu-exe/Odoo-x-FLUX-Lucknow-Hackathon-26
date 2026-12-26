@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useState } from 'react';
 import { api } from '../../api.js';
 import { ROLE_LABEL, ROLE_TONE, useAuth } from '../../auth.jsx';
 import { dateTime } from '../../format.js';
-import { Alert, Badge, Button, Card, Empty, ErrorBox, Field, Loading, Page, useAsync, useSubmit } from '../../ui.jsx';
+import { Alert, Badge, Button, Card, Empty, ErrorBox, Field, Loading, Page, PasswordInput, useAsync, useSubmit } from '../../ui.jsx';
 
 const EMPTY_USER = { username: '', fullName: '', phone: '', email: '', password: '', role: 'STAFF', instructorId: '', learnerId: '' };
 
@@ -119,7 +119,7 @@ function CreateUserForm({ entities, onCreated }) {
             </select>
           </Field>
           <Field label="Password" error={create.fields.password}>
-            <input type="password" value={form.password} onChange={set('password')} placeholder="Min 6 characters" autoComplete="new-password" />
+            <PasswordInput value={form.password} onChange={set('password')} placeholder="Min 6 characters" autoComplete="new-password" />
           </Field>
           <Field label="Phone (optional)" error={create.fields.phone}>
             <input value={form.phone} onChange={set('phone')} placeholder="10-digit mobile" inputMode="tel" autoComplete="off" />

@@ -157,7 +157,7 @@ function PaymentForm({ learnerId, onPaid }) {
       }}
     >
       <div className="form-grid">
-        <Field label="Amount (₹)" error={pay.fields.amountPaise}><input inputMode="decimal" value={payment.amount} onChange={set('amount')} /></Field>
+        <Field label="Amount (₹)" error={pay.fields.amountPaise}><input inputMode="decimal" value={payment.amount} onChange={set('amount')} placeholder="e.g. 3500" /></Field>
         <Field label="Mode">
           <select value={payment.mode} onChange={set('mode')}>
             <option value="UPI">UPI</option><option value="CASH">Cash</option><option value="CARD">Card</option>
@@ -165,7 +165,7 @@ function PaymentForm({ learnerId, onPaid }) {
         </Field>
         {payment.mode !== 'CASH' && (
           <Field label={payment.mode === 'UPI' ? 'UTR number' : 'Card slip number'} error={pay.fields.reference}>
-            <input value={payment.reference} onChange={set('reference')} />
+            <input value={payment.reference} onChange={set('reference')} placeholder={payment.mode === 'UPI' ? 'e.g. 412345678901' : 'e.g. 884210'} />
           </Field>
         )}
       </div>
