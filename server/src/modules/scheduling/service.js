@@ -370,12 +370,25 @@ export async function markInstructorUnavailable(instructorId, { date, reason, no
 // Free slots for one learner on one day. Every 15 minutes from 6 AM to 8 PM we
 // look for a free instructor (right vehicle kind, woman if requested, on shift,
 // no overlapping hold incl. pick-up travel) and a free vehicle of that kind.
-export async function availability({ learnerId, date, pickup, vehicleKind }) {
+export async function availability({ learnerId, date, pickup, vehicleKind, instructorId = null }) {
   const ctx = await loadLearner(pool, learnerId);
   const plan = planLesson(ctx, { kind: ctx.enrollment_id ? undefined : 'TRIAL', vehicleKind });
+  if (instructorId != null) {
+    const { rows: inst } = await pool.query(
+      `SELECT i.id, p.full_name AS name, i.gender, i.active, $2 = ANY (i.vehicle_kinds) AS teaches
+       FROM instructor i JOIN person p ON p.id = i.person_id WHERE i.id = $1`,
+      [instructorId, plan.vehicleKind]
+    );
+    const chosen = inst[0];
+    if (!chosen || !chosen.active) throw notFound('Instructor');
+    if (!chosen.teaches) throw badRequest(`${chosen.name} does not teach on a ${plan.vehicleKind.toLowerCase()}.`);
+    if (ctx.wants_woman_instructor && chosen.gender !== 'F') {
+      throw badRequest('This learner asked for a woman instructor.');
+    }
+  }
   const travel = pickup ? await pickupTravelMinutes(ctx.pickup_lat, ctx.pickup_lng) : 0;
   const usual = await usualResources(pool, ctx.id);
-  const preferInstructor = ctx.preferred_instructor_id ?? usual.instructor_id;
+  const preferInstructor = instructorId ?? ctx.preferred_instructor_id ?? usual.instructor_id;
   const beginner = await isBeginner(ctx, plan.kind);
 
   const { rows } = await query(
@@ -396,6 +409,7 @@ export async function availability({ learnerId, date, pickup, vehicleKind }) {
        JOIN person p ON p.id = i.person_id
        JOIN resource r ON r.kind = 'INSTRUCTOR' AND r.ref_id = i.id
        WHERE i.active AND $4 = ANY (i.vehicle_kinds) AND (NOT $5 OR i.gender = 'F')
+         AND ($9::bigint IS NULL OR i.id = $9)
          AND EXISTS (SELECT 1 FROM instructor_shift s WHERE s.instructor_id = i.id
                      AND ((sl.starts_at - make_interval(mins => $3::int)) AT TIME ZONE 'Asia/Kolkata')::time >= s.starts
                      AND (sl.ends_at AT TIME ZONE 'Asia/Kolkata')::time <= s.ends)
@@ -419,7 +433,7 @@ export async function availability({ learnerId, date, pickup, vehicleKind }) {
        AND NOT EXISTS (SELECT 1 FROM resource_hold h JOIN resource r ON r.id = h.resource_id
                        WHERE r.kind = 'LEARNER' AND r.ref_id = $8 AND h.slot && tstzrange(sl.starts_at, sl.ends_at))
      ORDER BY sl.starts_at`,
-    [date, plan.minutes, travel, plan.vehicleKind, ctx.wants_woman_instructor, preferInstructor, usual.vehicle_id, ctx.id]
+    [date, plan.minutes, travel, plan.vehicleKind, ctx.wants_woman_instructor, preferInstructor, usual.vehicle_id, ctx.id, instructorId]
   );
 
   const day = await query('SELECT sunrise, sunset FROM daylight WHERE on_date = $1', [date]);
@@ -486,7 +500,7 @@ export async function timetable(date) {
 
 export async function findBookableLearners(q) {
   const { rows } = await query(
-    `SELECT ln.id, p.full_name, p.phone, ln.wants_woman_instructor,
+    `SELECT ln.id, p.full_name, p.phone, ln.wants_woman_instructor, ln.preferred_instructor_id,
             c.name AS course_name, c.vehicle_kind, b.lessons_included, b.used, b.booked, b.left_to_book
      FROM learner ln
      JOIN person p ON p.id = ln.person_id
@@ -499,6 +513,29 @@ export async function findBookableLearners(q) {
     [q || null]
   );
   return rows;
+}
+
+export async function setPreferredInstructor(learnerId, instructorId) {
+  const ctx = await loadLearner(pool, learnerId);
+  if (instructorId != null) {
+    const { rows: inst } = await pool.query(
+      'SELECT id, gender, active, vehicle_kinds FROM instructor WHERE id = $1',
+      [instructorId]
+    );
+    const chosen = inst[0];
+    if (!chosen || !chosen.active) throw notFound('Instructor');
+    if (ctx.vehicle_kind && !chosen.vehicle_kinds.includes(ctx.vehicle_kind)) {
+      throw badRequest(`That instructor does not teach on a ${ctx.vehicle_kind.toLowerCase()}.`);
+    }
+    if (ctx.wants_woman_instructor && chosen.gender !== 'F') {
+      throw badRequest('This learner asked for a woman instructor.');
+    }
+  }
+  const { rows } = await query(
+    'UPDATE learner SET preferred_instructor_id = $2 WHERE id = $1 RETURNING id, preferred_instructor_id',
+    [learnerId, instructorId]
+  );
+  return rows[0];
 }
 
 export async function learnerLessons(learnerId) {
