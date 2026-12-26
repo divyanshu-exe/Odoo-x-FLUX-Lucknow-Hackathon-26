@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { label } from '../../format.js';
 import { Alert, Badge, Button, Card, ErrorBox, Page, ProgressBar, ProgressRing, useSubmit } from '../../ui.jsx';
 import LearnerPicker from './LearnerPicker.jsx';
+import './progress.css';
 
 // Same format as the Maharashtra LL test: 15 questions, 30 seconds each, pass at 9.
 export default function MockTestPage() {
@@ -13,7 +14,6 @@ export default function MockTestPage() {
   const [test, setTest] = useState(null);
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState([]);
-  const [left, setLeft] = useState(30);
   const [result, setResult] = useState(null);
   const answersRef = useRef([]);
 
@@ -23,35 +23,25 @@ export default function MockTestPage() {
     setAnswers([]);
     setResult(null);
     setIndex(0);
-    setLeft(t.secondsPerQuestion);
     setTest(t);
   });
   const submit = useSubmit(async (final) => {
     setResult(await api.post(`/mock-tests/${test.attemptId}/submit`, { answers: final }));
   });
 
+  // An unanswered question (time ran out) is sent as chosenIdx null.
   function answer(chosenIdx) {
+    // One answer per question, even if a tap lands just as the time runs out.
+    if (answersRef.current.length !== index) return;
     const q = test.questions[index];
     answersRef.current = [...answersRef.current, { questionId: q.id, chosenIdx }];
     setAnswers(answersRef.current);
     if (index + 1 < test.questions.length) {
       setIndex(index + 1);
-      setLeft(test.secondsPerQuestion);
     } else {
       submit.submit(answersRef.current);
     }
   }
-
-  // 30-second countdown per question; at zero the question counts as unanswered.
-  useEffect(() => {
-    if (!test || result || submit.busy) return undefined;
-    if (left === 0) {
-      answer(null);
-      return undefined;
-    }
-    const t = setTimeout(() => setLeft((s) => s - 1), 1000);
-    return () => clearTimeout(t);
-  }, [left, test, result]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <Page title="LL practice test" subtitle="15 questions, 30 seconds each, 9 correct to pass: the same format as the real test.">
@@ -67,7 +57,10 @@ export default function MockTestPage() {
           <div><Button className="btn-lg" disabled={!learnerId} busy={start.busy} onClick={() => start.submit()}>{result ? 'Try again' : 'Start test'}</Button></div>
         </Card>
       ) : (
-        <Card title={`Question ${index + 1} of ${test.questions.length}`} actions={<span className={`timer ${left <= 10 ? 'low' : ''}`} aria-live="off">{left}s</span>}>
+        <Card
+          title={`Question ${index + 1} of ${test.questions.length}`}
+          actions={<Countdown key={index} seconds={test.secondsPerQuestion} paused={submit.busy} onExpire={() => answer(null)} />}
+        >
           <ProgressBar value={index} max={test.questions.length} label={`Question ${index + 1} of ${test.questions.length}`} />
           <Badge>{label(test.questions[index].category)}</Badge>
           <p className="question">{test.questions[index].text}</p>
@@ -102,5 +95,40 @@ export default function MockTestPage() {
         </Card>
       )}
     </Page>
+  );
+}
+
+// The seconds left for one question. It owns the one-second tick, so the
+// question and its answer buttons are not re-rendered every second. Keyed by
+// question, so each question starts its own full time. Counts down to a fixed
+// deadline, so a slow phone or a busy tab never stretches the 30 seconds.
+function Countdown({ seconds, paused, onExpire }) {
+  const [left, setLeft] = useState(seconds);
+  const deadline = useRef(Date.now() + seconds * 1000);
+  const expire = useRef(onExpire);
+  useLayoutEffect(() => {
+    expire.current = onExpire;
+  });
+
+  useEffect(() => {
+    if (paused) return undefined;
+    if (left <= 0) {
+      expire.current();
+      return undefined;
+    }
+    // Wake up when the shown number should drop, not just "in a second". Always
+    // drop by at least one, so a timer that fires a millisecond early cannot stall.
+    const untilNext = deadline.current - Date.now() - (left - 1) * 1000;
+    const t = setTimeout(() => {
+      const remaining = Math.ceil((deadline.current - Date.now()) / 1000);
+      setLeft(Math.max(0, Math.min(left - 1, remaining)));
+    }, Math.max(0, untilNext));
+    return () => clearTimeout(t);
+  }, [left, paused]);
+
+  return (
+    <span className={`timer${left <= 10 ? ' low' : ''}`} role="timer" aria-live="off" aria-label={`${left} seconds left`}>
+      {left}s
+    </span>
   );
 }

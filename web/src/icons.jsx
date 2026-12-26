@@ -1,3 +1,5 @@
+import { memo } from 'react';
+
 // Small inline SVG icon set (24 x 24, stroke icons), so the app needs no icon
 // package. Decorative by default (aria-hidden); pass `title` to make one speak.
 const PATHS = {
@@ -147,6 +149,7 @@ const PATHS = {
   arrowRight: <path d="M5 12h14M13 6l6 6-6 6" />,
   arrowLeft: <path d="M19 12H5M11 6l-6 6 6 6" />,
   chevronRight: <path d="m9 6 6 6-6 6" />,
+  chevronLeft: <path d="m15 6-6 6 6 6" />,
   chevronDown: <path d="m6 9 6 6 6-6" />,
   sunrise: (
     <>
@@ -228,7 +231,9 @@ const PATHS = {
   dot: <circle cx="12" cy="12" r="3" />,
 };
 
-export default function Icon({ name, size = 20, className = '', title }) {
+// Memoised: icons sit in every menu entry and list row, and their props are
+// plain strings and numbers, so a parent's re-render rarely needs to touch them.
+export default memo(function Icon({ name, size = 20, className = '', title }) {
   return (
     <svg
       className={`icon ${className}`.trim()}
@@ -248,4 +253,4 @@ export default function Icon({ name, size = 20, className = '', title }) {
       {PATHS[name] ?? PATHS.dot}
     </svg>
   );
-}
+});

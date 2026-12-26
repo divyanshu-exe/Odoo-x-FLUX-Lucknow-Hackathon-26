@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { addDays, date as fmtDate, dateTime, label, rupees, time, todayIST } from '../../format.js';
+import Icon from '../../icons.jsx';
 import { Alert, Badge, Button, Card, Empty, ErrorBox, Field, Loading, Page, useAsync, useDebouncedValue, useSubmit } from '../../ui.jsx';
+import './scheduling.css';
 
 export default function BookLessonPage() {
   const { user, hasPermission } = useAuth();
@@ -104,15 +106,18 @@ export default function BookLessonPage() {
                         {list.map((l) => (
                           <tr
                             key={l.id}
-                            className={learner?.id === l.id ? 'highlight' : ''}
+                            className={`is-clickable${learner?.id === l.id ? ' is-selected' : ''}`}
                             onClick={() => {
                               setLearner(l);
                               setInstructorId(l.preferred_instructor_id ? String(l.preferred_instructor_id) : '');
                               setSlots(null);
                             }}
-                            style={{ cursor: 'pointer' }}
                           >
-                            <td><strong>{l.full_name}</strong><br /><span className="muted small">{l.phone}</span></td>
+                            <td>
+                              {/* The row handles the click; the button lets keyboard users pick it too. */}
+                              <button type="button" className="cell-button" aria-pressed={learner?.id === l.id}><strong>{l.full_name}</strong></button>
+                              <br /><span className="muted small">{l.phone}</span>
+                            </td>
                             <td>{l.course_name ?? <Badge>No course</Badge>}</td>
                             <td className="right">{l.lessons_included ? `${l.used}/${l.lessons_included} used` : ''}</td>
                           </tr>
@@ -217,12 +222,22 @@ export default function BookLessonPage() {
                 title={s.blocked ?? ''}
                 onClick={() => book.submit(s)}
               >
-                <strong>{time(s.starts_at)}{s.dark ? ' 🌙' : ''}</strong>
-                <small>{s.instructor_name}{s.usualInstructor ? ' ★' : ''} · {s.vehicle_code}</small>
+                <strong>
+                  {time(s.starts_at)}
+                  {s.dark && <Icon name="moon" size={15} className="icon-dark" title="Before sunrise or after sunset" />}
+                </strong>
+                <small>
+                  {s.instructor_name}
+                  {s.usualInstructor && <Icon name="star" size={13} className="icon-usual" title="Usual instructor" />}
+                  {' · '}{s.vehicle_code}
+                </small>
               </button>
             ))}
           </div>
-          <p className="muted small">★ usual instructor · 🌙 before sunrise or after sunset (beginners are not booked then)</p>
+          <p className="muted small slot-key">
+            <span><Icon name="star" size={13} className="icon-usual" /> usual instructor</span>
+            <span><Icon name="moon" size={13} /> before sunrise or after sunset (beginners are not booked then)</span>
+          </p>
         </Card>
       )}
 

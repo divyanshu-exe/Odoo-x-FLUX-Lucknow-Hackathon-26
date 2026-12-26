@@ -1,10 +1,11 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef } from 'react';
+import { useNow } from './clock.js';
 import './gantt.css';
 
 // Gantt chart: one row per resource (instructor, vehicle, learner...) on a
 // shared time axis. Built to stay cheap with many rows and bars:
 // - Each row is memoised. Selecting a bar re-renders only the row that holds
-//   it, and the live "now" line re-renders only itself.
+//   it, and the live "now" line (once a minute) re-renders only itself.
 // - Grid lines, chart-wide shading (night) and the "now" line are drawn once
 //   for the whole chart, not once per row.
 // - Bars are placed in % of the time window, so zooming only changes a CSS
@@ -145,15 +146,10 @@ const GroupRow = memo(function GroupRow({ row }) {
   );
 });
 
-// Owns its own clock, so the tick every 30 seconds re-renders this one line
-// and nothing else. Stops ticking once the window is over.
+// Reads the app's shared minute clock (clock.js), so each tick re-renders
+// this one line and nothing else in the chart.
 function NowLine({ win }) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (Date.now() > win.to) return undefined;
-    const id = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(id);
-  }, [win.to]);
+  const now = useNow();
   if (now < win.from || now > win.to) return null;
   return (
     <div className="gantt-layer gantt-layer-top" aria-hidden="true">

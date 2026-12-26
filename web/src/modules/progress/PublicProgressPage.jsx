@@ -7,7 +7,7 @@ import ProgressView from './ProgressView.jsx';
 // What a parent sees from the SMS link: read-only, no login, no phone numbers.
 export default function PublicProgressPage() {
   const { token } = useParams();
-  const data = useAsync(() => api.get(`/public/progress/${token}`), [token]);
+  const data = useAsync((signal) => api.get(`/public/progress/${token}`, undefined, { signal }), [token]);
   return (
     <div className="page">
       <Loading state={data}>

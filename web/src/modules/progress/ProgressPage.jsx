@@ -26,7 +26,7 @@ export default function ProgressPage() {
 }
 
 function Detail({ learnerId }) {
-  const progress = useAsync(() => api.get(`/learners/${learnerId}/progress`), [learnerId]);
+  const progress = useAsync((signal) => api.get(`/learners/${learnerId}/progress`, undefined, { signal }), [learnerId]);
   const [link, setLink] = useState(null);
   async function share() {
     try {

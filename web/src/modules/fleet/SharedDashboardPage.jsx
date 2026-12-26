@@ -5,7 +5,7 @@ import DashboardView from './DashboardView.jsx';
 
 export default function SharedDashboardPage() {
   const { token } = useParams();
-  const data = useAsync(() => api.get(`/public/dashboard/${token}`), [token]);
+  const data = useAsync((signal) => api.get(`/public/dashboard/${token}`, undefined, { signal }), [token]);
   return (
     <Loading state={data}>
       {(d) => (

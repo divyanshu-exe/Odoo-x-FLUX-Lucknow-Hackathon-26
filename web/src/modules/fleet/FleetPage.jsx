@@ -10,8 +10,8 @@ const DOC_TONE = { EXPIRED: 'danger', DUE_SOON: 'warn', OK: 'success' };
 export default function FleetPage() {
   const { hasPermission } = useAuth();
   const canManageFleet = hasPermission('fleet:manage');
-  const vehicles = useAsync(() => api.get('/fleet/vehicles'), []);
-  const incidents = useAsync(() => api.get('/fleet/incidents'), []);
+  const vehicles = useAsync((signal) => api.get('/fleet/vehicles', undefined, { signal }), []);
+  const incidents = useAsync((signal) => api.get('/fleet/incidents', undefined, { signal }), []);
   const [checking, setChecking] = useState(null);
   const [notice, setNotice] = useState(null);
   const reload = () => { vehicles.reload(); incidents.reload(); };
@@ -70,7 +70,7 @@ export default function FleetPage() {
                         <td>
                           {v.documents.map((d) => (
                             canManageFleet ? (
-                              <button key={d.kind} type="button" className={`badge badge-${DOC_TONE[d.status]}`} style={{ border: 0, cursor: 'pointer' }} onClick={() => renew(v, d.kind)} title="Click to renew">
+                              <button key={d.kind} type="button" className={`badge badge-${DOC_TONE[d.status]}`} onClick={() => renew(v, d.kind)} title={`Renew ${d.kind}`}>
                                 {d.kind} {d.status === 'OK' ? '' : d.daysLeft < 0 ? 'expired' : `${d.daysLeft}d`}
                               </button>
                             ) : (
@@ -125,9 +125,12 @@ export default function FleetPage() {
 }
 
 function DailyCheck({ vehicle, onClose, onDone }) {
-  const instructors = useAsync(() => api.get('/scheduling/instructors'), []);
+  const instructors = useAsync((signal) => api.get('/scheduling/instructors', undefined, { signal }), []);
   const [form, setForm] = useState({ instructorId: '', startsOk: true, dualBrakeOk: true, lightsOk: true, tyresOk: true, notes: '', includeTomorrow: true });
-  const toggle = (k) => (e) => setForm({ ...form, [k]: e.target.checked });
+  const toggle = (k) => (e) => {
+    const { checked } = e.target;
+    setForm((f) => ({ ...f, [k]: checked }));
+  };
   const save = useSubmit(async () => {
     onDone(await api.post(`/fleet/vehicles/${vehicle.id}/daily-check`, {
       ...form, instructorId: form.instructorId ? Number(form.instructorId) : undefined, notes: form.notes || undefined,
@@ -135,7 +138,7 @@ function DailyCheck({ vehicle, onClose, onDone }) {
   });
   return (
     <Card title={`Daily check: ${vehicle.code}`} actions={<Button variant="ghost" onClick={onClose}>Close</Button>}>
-      <select value={form.instructorId} onChange={(e) => setForm({ ...form, instructorId: e.target.value })}>
+      <select value={form.instructorId} aria-label="Checked by" onChange={(e) => { const instructorId = e.target.value; setForm((f) => ({ ...f, instructorId })); }}>
         <option value="">Checked by…</option>
         {(instructors.data ?? []).map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
       </select>
@@ -146,7 +149,7 @@ function DailyCheck({ vehicle, onClose, onDone }) {
         <label className="check"><input type="checkbox" checked={form.tyresOk} onChange={toggle('tyresOk')} /> Tyres</label>
       </div>
       <label className="check"><input type="checkbox" checked={form.includeTomorrow} onChange={toggle('includeTomorrow')} /> If it fails, also move tomorrow's lessons</label>
-      <input placeholder="Notes" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+      <input placeholder="Notes" aria-label="Notes" value={form.notes} onChange={(e) => { const notes = e.target.value; setForm((f) => ({ ...f, notes })); }} />
       <ErrorBox error={save.error} />
       <div><Button busy={save.busy} onClick={() => save.submit()}>Save check</Button></div>
     </Card>

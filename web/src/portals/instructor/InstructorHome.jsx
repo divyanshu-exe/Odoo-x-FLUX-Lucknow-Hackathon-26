@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
@@ -13,11 +14,11 @@ export default function InstructorHome() {
   if (!user.instructorId) {
     return (
       <div className="page ih">
-        <section className="ih-hero">
-          <div>
+        <header className="page-head">
+          <div className="page-title">
             <h1>{greeting()}, {firstName(user.fullName)}</h1>
           </div>
-        </section>
+        </header>
         <Alert tone="warn">Your sign-in is not linked to an instructor profile. Ask the owner to link it in Users &amp; Access.</Alert>
       </div>
     );
@@ -28,9 +29,11 @@ export default function InstructorHome() {
 // Lesson link into "After the lesson", with that day and lesson already open.
 const rateLink = (l, day) => `/instructor?date=${day}&lesson=${l.id}`;
 
+// Loads the day. Does not read the clock itself: only <DayPanel> does, so the
+// minute tick leaves the header, Tomorrow and Vehicles cards alone.
+// Answers are remembered (useAsync's key), so coming back here is instant.
 function Today({ instructorId, name }) {
   const { hasPermission, hasAnyPermission } = useAuth();
-  const now = useNow(30_000);
   const today = todayIST();
   const tomorrow = addDays(today, 1);
   const canDay = hasPermission('progress:read');
@@ -39,28 +42,24 @@ function Today({ instructorId, name }) {
 
   const day = useAsync(
     (signal) => (canDay ? api.get('/progress/instructor-day', { instructorId, date: today }, { signal }) : Promise.resolve(null)),
-    [canDay, instructorId, today]
+    [canDay, instructorId, today],
+    { key: canDay ? `instructor:day:${instructorId}:${today}` : null }
   );
   const nextDay = useAsync(
     (signal) => (canDay ? api.get('/progress/instructor-day', { instructorId, date: tomorrow }, { signal }) : Promise.resolve(null)),
-    [canDay, instructorId, tomorrow]
+    [canDay, instructorId, tomorrow],
+    { key: canDay ? `instructor:day:${instructorId}:${tomorrow}` : null }
   );
   const board = useAsync(
     (signal) => (canBoard ? api.get('/timetable', { date: today }, { signal }) : Promise.resolve(null)),
-    [canBoard, today]
+    [canBoard, today],
+    { key: canBoard ? `instructor:board:${today}` : null }
   );
   const fleet = useAsync(
     (signal) => (canFleet ? api.get('/fleet/vehicles', undefined, { signal }) : Promise.resolve(null)),
-    [canFleet]
+    [canFleet],
+    { key: canFleet ? 'instructor:fleet' : null }
   );
-
-  const lessons = day.data ?? [];
-  const current = lessons.find((l) => Date.parse(l.starts_at) <= now && Date.parse(l.ends_at) > now) ?? null;
-  const upcoming = lessons.filter((l) => Date.parse(l.starts_at) > now);
-  const focus = current ?? upcoming[0] ?? null;
-  const toRate = lessons.filter((l) => !l.rated && Date.parse(l.starts_at) <= now);
-  const done = lessons.filter((l) => l.status === 'DONE').length;
-  const pickups = lessons.filter((l) => l.pickup).length;
 
   const me = board.data?.instructors.find((i) => i.id === instructorId);
   const shifts = (me?.shifts ?? []).filter(Boolean);
@@ -69,20 +68,20 @@ function Today({ instructorId, name }) {
 
   return (
     <div className="page ih">
-      <section className="ih-hero">
-        <div>
+      <header className="page-head ih-head">
+        <div className="page-title">
           <p className="ih-date">{longDate(today)}</p>
           <h1>{greeting()}, {firstName(name)}</h1>
-          <div className="ih-facts">
+          <p className="ih-facts">
             {board.data && (
               <span><Icon name="clock" size={16} /> {shifts.length ? `Shift ${shifts.join(', ')}` : 'No shift today'}</span>
             )}
             {daylight && <span><Icon name="sunrise" size={16} /> Sunrise {time(daylight.sunrise)}</span>}
             {daylight && <span><Icon name="sunset" size={16} /> Sunset {time(daylight.sunset)}</span>}
-          </div>
+          </p>
         </div>
-        <Link className="btn btn-primary btn-lg" to="/instructor"><Icon name="star" /> Rate a lesson</Link>
-      </section>
+        <Link className="btn btn-primary btn-lg" to="/instructor"><Icon name="star" size={18} /> Rate a lesson</Link>
+      </header>
 
       {holds.map((h) => (
         <Alert key={h.id} tone="warn">
@@ -94,137 +93,133 @@ function Today({ instructorId, name }) {
       {!canDay ? (
         <Alert tone="warn">Your role cannot open lesson lists. Ask the owner to grant progress:read in Users &amp; Access.</Alert>
       ) : (
-        <>
-          <div className="ih-stats">
-            <StatTile icon="calendar" label="Lessons today" value={day.data ? lessons.length : '…'} />
-            <StatTile icon="checkCircle" label="Done" value={day.data ? done : '…'} tone="ok" />
-            <StatTile icon="star" label="Waiting for rating" value={day.data ? toRate.length : '…'} tone={toRate.length ? 'warn' : undefined} />
-            <StatTile icon="mapPin" label="Pick-ups" value={day.data ? pickups : '…'} />
-          </div>
-
-          <div className="ih-grid">
-            <div className="ih-col">
-              <Card className="ih-next">
-                <p className="ih-card-label">{current ? 'Happening now' : 'Up next'}</p>
-                {day.error ? (
-                  <ErrorBox error={day.error} />
-                ) : !day.data ? (
-                  <Spinner />
-                ) : focus ? (
-                  <>
-                    <div className="ih-next-main">
-                      <div className="ih-next-time">
-                        <strong>{time(focus.starts_at)}</strong>
-                        <span>to {time(focus.ends_at)}</span>
-                      </div>
-                      <div className="ih-next-text">
-                        <h2>{focus.learner_name}</h2>
-                        <p>{label(focus.kind)} lesson · {focus.vehicle_code}</p>
-                        <div className="row">
-                          <Badge tone={current ? 'success' : 'info'}>{current ? `Ends ${fromNow(focus.ends_at, now)}` : `Starts ${fromNow(focus.starts_at, now)}`}</Badge>
-                          {focus.pickup && <Badge tone="warn">Home pick-up</Badge>}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="row">
-                      <Link className="btn btn-primary" to={rateLink(focus, today)}>
-                        {current ? 'Rate this lesson' : 'Open focus & notes'}
-                      </Link>
-                    </div>
-                  </>
-                ) : (
-                  <div className="ih-done">
-                    <Icon name="checkCircle" size={28} />
-                    <div>
-                      <strong>{lessons.length ? 'No more lessons today' : 'No lessons today'}</strong>
-                      <p className="muted small">
-                        {toRate.length ? `Rate the ${toRate.length} lesson${toRate.length === 1 ? '' : 's'} below before you finish.` : 'Everything is up to date.'}
-                      </p>
-                    </div>
-                  </div>
-                )}
-              </Card>
-
-              <Card title="Today's lessons" actions={<Link className="ih-link" to="/timetable">Timetable <Icon name="arrowRight" size={16} /></Link>}>
-                {day.error ? (
-                  <ErrorBox error={day.error} />
-                ) : !day.data ? (
-                  <Spinner />
-                ) : lessons.length ? (
-                  <ol className="agenda">
-                    {lessons.map((l) => {
-                      const started = Date.parse(l.starts_at) <= now;
-                      const isNow = current?.id === l.id;
-                      return (
-                        <li key={l.id} className={`${isNow ? 'is-now' : ''} ${l.status === 'DONE' ? 'is-done' : ''}`.trim()}>
-                          <span className="agenda-time">{time(l.starts_at)}</span>
-                          <span className="agenda-dot" aria-hidden="true" />
-                          <div className="agenda-body">
-                            <strong>{l.learner_name}</strong>
-                            <span className="muted small">
-                              {label(l.kind)} · {l.vehicle_code} · until {time(l.ends_at)}
-                              {l.pickup ? ' · pick-up' : ''}
-                            </span>
-                          </div>
-                          <div className="agenda-action">
-                            {l.rated ? (
-                              <Badge tone="success">Rated</Badge>
-                            ) : started ? (
-                              <Link className="btn btn-primary btn-small" to={rateLink(l, today)}>Rate</Link>
-                            ) : (
-                              <Link className="btn btn-ghost btn-small" to={rateLink(l, today)}>Focus</Link>
-                            )}
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ol>
-                ) : (
-                  <Empty>No lessons booked for you today.</Empty>
-                )}
-              </Card>
-            </div>
-
-            <div className="ih-col">
-              <Card title="Tomorrow">
-                {nextDay.error ? (
-                  <ErrorBox error={nextDay.error} />
-                ) : !nextDay.data ? (
-                  <Spinner />
-                ) : nextDay.data.length ? (
-                  <div className="stack">
-                    <p>
-                      <strong>{nextDay.data.length}</strong> lesson{nextDay.data.length === 1 ? '' : 's'}, first at{' '}
-                      <strong>{time(nextDay.data[0].starts_at)}</strong> with {nextDay.data[0].learner_name}.
-                    </p>
-                    <ul className="ih-mini">
-                      {nextDay.data.slice(0, 5).map((l) => (
-                        <li key={l.id}>
-                          <span>{time(l.starts_at)}</span>
-                          <Link to={rateLink(l, tomorrow)}>{l.learner_name}</Link>
-                          <span className="muted small">{l.vehicle_code}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : (
-                  <Empty>Nothing booked for tomorrow yet.</Empty>
-                )}
-              </Card>
-
+        <DayPanel
+          day={day}
+          today={today}
+          side={
+            <>
+              <TomorrowCard state={nextDay} tomorrow={tomorrow} />
               {canFleet && <VehicleCard state={fleet} />}
-            </div>
-          </div>
-        </>
+            </>
+          }
+        />
       )}
     </div>
   );
 }
 
+// Everything that depends on the time of day: the figures, "up next" and the agenda.
+function DayPanel({ day, today, side }) {
+  const now = useNow();
+  const lessons = day.data ?? [];
+  const current = lessons.find((l) => Date.parse(l.starts_at) <= now && Date.parse(l.ends_at) > now) ?? null;
+  const focus = current ?? lessons.find((l) => Date.parse(l.starts_at) > now) ?? null;
+  const toRate = lessons.filter((l) => !l.rated && Date.parse(l.starts_at) <= now);
+  const done = lessons.filter((l) => l.status === 'DONE').length;
+  const pickups = lessons.filter((l) => l.pickup).length;
+  const ready = Boolean(day.data);
+
+  return (
+    <>
+      <div className="smart-stats ih-stats">
+        <StatTile icon="calendar" label="Lessons today" value={ready ? lessons.length : '…'} />
+        <StatTile icon="checkCircle" label="Done" value={ready ? done : '…'} tone="ok" />
+        <StatTile icon="star" label="Waiting for rating" value={ready ? toRate.length : '…'} tone={toRate.length ? 'warn' : undefined} />
+        <StatTile icon="mapPin" label="Pick-ups" value={ready ? pickups : '…'} />
+      </div>
+
+      <div className="ih-grid">
+        <div className="ih-col">
+          <Card title={current ? 'Happening now' : 'Up next'} className="ih-next">
+            {day.error ? (
+              <ErrorBox error={day.error} />
+            ) : !ready ? (
+              <Spinner />
+            ) : focus ? (
+              <>
+                <div className="ih-next-main">
+                  <div className="ih-next-time">
+                    <strong>{time(focus.starts_at)}</strong>
+                    <span>to {time(focus.ends_at)}</span>
+                  </div>
+                  <div className="ih-next-text">
+                    <h2>{focus.learner_name}</h2>
+                    <p>{label(focus.kind)} lesson · {focus.vehicle_code}</p>
+                    <div className="row">
+                      <Badge tone={current ? 'success' : 'info'}>{current ? `Ends ${fromNow(focus.ends_at, now)}` : `Starts ${fromNow(focus.starts_at, now)}`}</Badge>
+                      {focus.pickup && <Badge tone="warn">Home pick-up</Badge>}
+                    </div>
+                  </div>
+                </div>
+                <div className="row">
+                  <Link className="btn btn-primary" to={rateLink(focus, today)}>
+                    {current ? 'Rate this lesson' : 'Open focus & notes'}
+                  </Link>
+                </div>
+              </>
+            ) : (
+              <div className="ih-done">
+                <Icon name="checkCircle" size={28} />
+                <div>
+                  <strong>{lessons.length ? 'No more lessons today' : 'No lessons today'}</strong>
+                  <p className="muted small">
+                    {toRate.length ? `Rate the ${toRate.length} lesson${toRate.length === 1 ? '' : 's'} below before you finish.` : 'Everything is up to date.'}
+                  </p>
+                </div>
+              </div>
+            )}
+          </Card>
+
+          <Card title="Today's lessons" actions={<Link className="link-action" to="/timetable">Timetable <Icon name="arrowRight" size={16} /></Link>}>
+            {day.error ? (
+              <ErrorBox error={day.error} />
+            ) : !ready ? (
+              <Spinner />
+            ) : lessons.length ? (
+              <ol className="agenda">
+                {lessons.map((l) => {
+                  const started = Date.parse(l.starts_at) <= now;
+                  const isNow = current?.id === l.id;
+                  return (
+                    <li key={l.id} className={`${isNow ? 'is-now' : ''} ${l.status === 'DONE' ? 'is-done' : ''}`.trim() || undefined}>
+                      <span className="agenda-time">{time(l.starts_at)}</span>
+                      <span className="agenda-dot" aria-hidden="true" />
+                      <div className="agenda-body">
+                        <strong>{l.learner_name}</strong>
+                        <span className="muted small">
+                          {label(l.kind)} · {l.vehicle_code} · until {time(l.ends_at)}
+                          {l.pickup ? ' · pick-up' : ''}
+                        </span>
+                      </div>
+                      <div className="agenda-action">
+                        {l.rated ? (
+                          <Badge tone="success">Rated</Badge>
+                        ) : started ? (
+                          <Link className="btn btn-primary btn-small" to={rateLink(l, today)}>Rate</Link>
+                        ) : (
+                          <Link className="btn btn-ghost btn-small" to={rateLink(l, today)}>Focus</Link>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            ) : (
+              <Empty>No lessons booked for you today.</Empty>
+            )}
+          </Card>
+        </div>
+
+        <div className="ih-col">{side}</div>
+      </div>
+    </>
+  );
+}
+
 function StatTile({ icon, label: text, value, tone }) {
   return (
-    <div className={`ih-stat${tone ? ` is-${tone}` : ''}`}>
-      <span className="ih-stat-icon"><Icon name={icon} size={20} /></span>
+    <div className={`smart-stat${tone ? ` is-${tone}` : ''}`}>
+      <Icon name={icon} size={22} />
       <div>
         <strong>{value}</strong>
         <span>{text}</span>
@@ -233,8 +228,38 @@ function StatTile({ icon, label: text, value, tone }) {
   );
 }
 
+const TomorrowCard = memo(function TomorrowCard({ state, tomorrow }) {
+  return (
+    <Card title="Tomorrow">
+      {state.error ? (
+        <ErrorBox error={state.error} />
+      ) : !state.data ? (
+        <Spinner />
+      ) : state.data.length ? (
+        <div className="stack">
+          <p>
+            <strong>{state.data.length}</strong> lesson{state.data.length === 1 ? '' : 's'}, first at{' '}
+            <strong>{time(state.data[0].starts_at)}</strong> with {state.data[0].learner_name}.
+          </p>
+          <ul className="ih-mini">
+            {state.data.slice(0, 5).map((l) => (
+              <li key={l.id}>
+                <span>{time(l.starts_at)}</span>
+                <Link to={rateLink(l, tomorrow)}>{l.learner_name}</Link>
+                <span className="muted small">{l.vehicle_code}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        <Empty>Nothing booked for tomorrow yet.</Empty>
+      )}
+    </Card>
+  );
+});
+
 // Cars that are off the road, have papers running out, or have an open incident.
-function VehicleCard({ state }) {
+const VehicleCard = memo(function VehicleCard({ state }) {
   const items = [];
   for (const v of state.data ?? []) {
     if (v.blocked_reason) items.push({ id: `b-${v.id}`, tone: 'danger', text: `${v.code} is off the road: ${label(v.blocked_reason).toLowerCase()}` });
@@ -244,7 +269,7 @@ function VehicleCard({ state }) {
     }
   }
   return (
-    <Card title="Vehicles" actions={<Link className="ih-link" to="/fleet">Daily checks <Icon name="arrowRight" size={16} /></Link>}>
+    <Card title="Vehicles" actions={<Link className="link-action" to="/fleet">Daily checks <Icon name="arrowRight" size={16} /></Link>}>
       {state.error ? (
         <ErrorBox error={state.error} />
       ) : !state.data ? (
@@ -269,4 +294,4 @@ function VehicleCard({ state }) {
       )}
     </Card>
   );
-}
+});

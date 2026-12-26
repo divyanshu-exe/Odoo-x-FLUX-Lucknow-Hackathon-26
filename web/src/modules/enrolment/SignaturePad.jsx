@@ -61,7 +61,7 @@ export default function SignaturePad({ onChange }) {
         onPointerMove={move}
         onPointerUp={end}
         onPointerLeave={end}
-        style={{ width: '100%', height: 160, border: '1px dashed #9ca3af', borderRadius: 8, touchAction: 'none', background: '#fff' }}
+        aria-label="Signature area"
       />
       <button type="button" className="btn btn-ghost btn-small" onClick={clear}>Clear signature</button>
     </div>

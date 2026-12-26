@@ -3,6 +3,7 @@ import { api } from '../../api.js';
 import { DAY, IST_OFFSET_MS, addDays, date, dateTime, istDay, istIso, istMs, label, monthName, todayIST } from '../../format.js';
 import Gantt from '../../gantt.jsx';
 import { Alert, Badge, Button, Card, Loading, Page, useAsync } from '../../ui.jsx';
+import './progress.css';
 
 const STAGES = ['DOCS_PENDING', 'LL_APPLIED', 'LL_ISSUED', 'DL_TEST_BOOKED', 'DL_FAILED', 'DL_PASSED'];
 
@@ -53,7 +54,7 @@ export default function LicencePage() {
       subtitle="LL valid 6 months, driving test from day 30, retest after 7 days. The database enforces all three."
       actions={
         <>
-          <span className="row" role="group" aria-label="View">
+          <span className="btn-group" role="group" aria-label="View">
             <Button variant={view === 'timeline' ? 'primary' : 'ghost'} aria-pressed={view === 'timeline'} onClick={() => setView('timeline')}>Timeline</Button>
             <Button variant={view === 'board' ? 'primary' : 'ghost'} aria-pressed={view === 'board'} onClick={() => setView('board')}>Board</Button>
           </span>
@@ -100,11 +101,13 @@ export default function LicencePage() {
               </Card>
             ) : (
               <div className="kanban">
-                {STAGES.map((stage) => (
+                {STAGES.map((stage) => {
+                  const cases = b.cases.filter((c) => c.stage === stage);
+                  return (
                   <div key={stage} className="kanban-col">
-                    <h3>{label(stage)}</h3>
-                    {b.cases.filter((c) => c.stage === stage).map((c) => (
-                      <div key={c.id} className="kcard">
+                    <h3>{label(stage)} <small>{cases.length}</small></h3>
+                    {cases.map((c) => (
+                      <div key={c.id} className={`kcard${urgency(c)}`}>
                         <strong>{c.full_name}</strong>
                         <span className="muted">{c.class} · {c.course_name ?? '—'}</span>
                         {c.ll_test_on && stage === 'LL_APPLIED' && <span>LL test {date(c.ll_test_on)}</span>}
@@ -121,7 +124,8 @@ export default function LicencePage() {
                       </div>
                     ))}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </>
@@ -129,6 +133,15 @@ export default function LicencePage() {
       </Loading>
     </Page>
   );
+}
+
+// A coloured edge on a board card whose learner's licence is running out
+// (same thresholds as its "days" badge). Passed cases no longer need it.
+function urgency(c) {
+  if (!c.ll_valid_till || c.stage === 'DL_PASSED') return '';
+  if (c.days_to_expiry <= 15) return ' is-danger';
+  if (c.days_to_expiry <= 30) return ' is-warn';
+  return '';
 }
 
 // The next step for a case, the same on the board and on the timeline.

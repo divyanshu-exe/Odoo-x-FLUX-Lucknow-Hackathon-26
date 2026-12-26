@@ -17,7 +17,7 @@ function toCsv(data) {
 export default function DashboardPage() {
   const [period, setPeriod] = useState('month');
   const [share, setShare] = useState(null);
-  const data = useAsync(() => api.get('/dashboard', { period }), [period]);
+  const data = useAsync((signal) => api.get('/dashboard', { period }, { signal }), [period]);
 
   async function createShare() {
     const r = await api.post('/dashboard/share', { period });
@@ -29,6 +29,8 @@ export default function DashboardPage() {
     a.href = URL.createObjectURL(blob);
     a.download = `firstgear-${period}.csv`;
     a.click();
+    // Free the file's memory once the browser has started the download.
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
   return (
@@ -37,11 +39,13 @@ export default function DashboardPage() {
       subtitle="How much did we earn, from where, and who still owes us?"
       actions={
         <div className="row no-print">
-          {['today', 'week', 'month'].map((p) => (
-            <Button key={p} variant={p === period ? 'primary' : 'ghost'} onClick={() => setPeriod(p)}>
-              {p === 'today' ? 'Today' : p === 'week' ? 'This week' : 'This month'}
-            </Button>
-          ))}
+          <span className="btn-group" role="group" aria-label="Period">
+            {['today', 'week', 'month'].map((p) => (
+              <Button key={p} variant={p === period ? 'primary' : 'ghost'} aria-pressed={p === period} onClick={() => setPeriod(p)}>
+                {p === 'today' ? 'Today' : p === 'week' ? 'This week' : 'This month'}
+              </Button>
+            ))}
+          </span>
           <Button variant="secondary" onClick={createShare}>Share link</Button>
           <Button variant="ghost" onClick={download} disabled={!data.data}>CSV</Button>
           <Button variant="ghost" onClick={() => window.print()}>Print / PDF</Button>

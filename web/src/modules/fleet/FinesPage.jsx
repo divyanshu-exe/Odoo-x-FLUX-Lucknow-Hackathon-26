@@ -5,7 +5,7 @@ import { Alert, Badge, Button, Card, ErrorBox, Loading, Page, useAsync, useSubmi
 
 // "Nobody knows who was driving it": paste the e-challan SMS, we find the lesson or trip.
 export default function FinesPage() {
-  const fines = useAsync(() => api.get('/fines'), []);
+  const fines = useAsync((signal) => api.get('/fines', undefined, { signal }), []);
   const [text, setText] = useState('');
   const [result, setResult] = useState(null);
   const read = useSubmit(async () => {

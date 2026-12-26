@@ -1,25 +1,27 @@
+import { memo } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { date, dateParts, dateTime, dayName, fromNow, label, rupees, time } from '../../format.js';
 import Icon from '../../icons.jsx';
-import { Meter } from '../../modules/progress/ProgressView.jsx';
+import { LicenceStages, Meter } from '../../modules/progress/ProgressView.jsx';
 import { Alert, Badge, Card, Empty, ErrorBox, ProgressBar, ProgressRing, Spinner, useAsync } from '../../ui.jsx';
 import { firstName, greeting, useNow } from '../shared.jsx';
 
 // The learner's start page: next lesson, course countdown, skills, test
 // readiness, licence dates and fees. Every number comes from the learner's
-// own records (the API only returns this learner's data).
+// own records (the API only returns this learner's data). Answers are
+// remembered (useAsync's key), so coming back here is instant.
 export default function StudentHome() {
   const { user } = useAuth();
   if (!user.learnerId) {
     return (
       <div className="page sh">
-        <section className="sh-hero">
-          <div className="sh-hero-text">
+        <header className="page-head">
+          <div className="page-title">
             <h1>{greeting()}, {firstName(user.fullName)}</h1>
           </div>
-        </section>
+        </header>
         <Alert tone="warn">Your sign-in is not linked to a learner record yet. Please ask the front desk to link it.</Alert>
       </div>
     );
@@ -28,54 +30,44 @@ export default function StudentHome() {
 }
 
 function Dashboard({ learnerId, name }) {
-  const progress = useAsync((signal) => api.get(`/learners/${learnerId}/progress`, undefined, { signal }), [learnerId]);
-  const lessons = useAsync((signal) => api.get(`/learners/${learnerId}/lessons`, undefined, { signal }), [learnerId]);
-  const account = useAsync((signal) => api.get(`/learners/${learnerId}/account`, undefined, { signal }), [learnerId]);
-  const now = useNow();
-
-  const upcoming = (lessons.data?.lessons ?? [])
-    .filter((l) => l.status === 'BOOKED' && Date.parse(l.ends_at) > now)
-    .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
-  const next = upcoming[0] ?? null;
-  const course = progress.data?.learner.course;
+  const progress = useAsync((signal) => api.get(`/learners/${learnerId}/progress`, undefined, { signal }), [learnerId], { key: `student:progress:${learnerId}` });
+  const lessons = useAsync((signal) => api.get(`/learners/${learnerId}/lessons`, undefined, { signal }), [learnerId], { key: `student:lessons:${learnerId}` });
+  const account = useAsync((signal) => api.get(`/learners/${learnerId}/account`, undefined, { signal }), [learnerId], { key: `student:account:${learnerId}` });
 
   return (
     <div className="page sh">
-      <section className="sh-hero">
-        <div className="sh-hero-text">
-          <p className="sh-eyebrow">{course ?? 'Student portal'}</p>
+      <header className="page-head sh-head">
+        <div className="page-title">
+          <p className="sh-kicker">{progress.data?.learner.course ?? 'Student portal'}</p>
           <h1>{greeting()}, {firstName(name)}</h1>
-          <p className="sh-lead">
-            {lessons.loading && !lessons.data
-              ? 'Getting your lessons…'
-              : next
-                ? `Your next lesson is ${whenPhrase(next.starts_at)} at ${time(next.starts_at)} with ${next.instructor_name}.`
-                : 'You have no lesson booked. Pick a time that suits you.'}
-          </p>
         </div>
-        <div className="sh-hero-actions">
-          <Link className="btn btn-primary btn-lg" to="/book"><Icon name="calendarPlus" /> Book a lesson</Link>
-          <Link className="btn btn-lg sh-btn-light" to="/practice"><Icon name="quiz" /> Practice test</Link>
+        <div className="row page-actions">
+          <Link className="btn btn-primary btn-lg" to="/book"><Icon name="calendarPlus" size={18} /> Book a lesson</Link>
+          <Link className="btn btn-secondary btn-lg" to="/practice"><Icon name="quiz" size={18} /> Practice test</Link>
         </div>
-      </section>
+      </header>
 
       <div className="sh-grid">
-        <NextLesson state={lessons} next={next} now={now} />
+        <NextLesson state={lessons} />
         <CourseCard state={progress} />
         <SkillsCard state={progress} />
         <TestsCard state={progress} />
         <FeesCard state={account} />
-        <Upcoming state={lessons} upcoming={upcoming} />
+        <Upcoming state={lessons} />
         <LatestNote state={progress} />
       </div>
     </div>
   );
 }
 
-// "today", "tomorrow" or "on Sat, 28 Dec"
-function whenPhrase(iso) {
-  const d = dayName(iso);
-  return d === 'Today' || d === 'Tomorrow' ? d.toLowerCase() : `on ${d}`;
+// Booked lessons that have not ended yet, soonest first. Reads the clock, so
+// only the two cards that use it re-render each minute.
+function useUpcoming(state) {
+  const now = useNow();
+  const upcoming = (state.data?.lessons ?? [])
+    .filter((l) => l.status === 'BOOKED' && Date.parse(l.ends_at) > now)
+    .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
+  return { now, upcoming };
 }
 
 function DateChip({ iso }) {
@@ -95,10 +87,11 @@ function State({ state, children }) {
   return children(state.data);
 }
 
-function NextLesson({ state, next, now }) {
+function NextLesson({ state }) {
+  const { now, upcoming } = useUpcoming(state);
+  const next = upcoming[0] ?? null;
   return (
-    <Card className="sh-next">
-      <p className="sh-card-label"><Icon name="clock" size={16} /> Next lesson</p>
+    <Card title="Next lesson" className="sh-next">
       <State state={state}>
         {() =>
           next ? (
@@ -120,17 +113,16 @@ function NextLesson({ state, next, now }) {
                   </div>
                 </div>
               </div>
-              <p className="sh-hint">
-                <Icon name="info" size={16} />
-                Need to cancel? Do it at least 3 hours before the start, or the lesson counts as used.
-              </p>
-              <div className="row">
+              <div className="sh-next-foot">
+                <p className="muted small">
+                  <Icon name="info" size={16} /> Cancel at least 3 hours before the start, or the lesson counts as used.
+                </p>
                 <Link className="btn btn-secondary" to="/book">Manage my lessons</Link>
               </div>
             </>
           ) : (
             <div className="sh-empty">
-              <span className="sh-empty-icon"><Icon name="calendarPlus" size={26} /></span>
+              <span className="sh-empty-icon"><Icon name="calendarPlus" size={24} /></span>
               <div>
                 <h2>No lesson booked yet</h2>
                 <p className="muted">Choose a day and see the times when an instructor and a car are both free.</p>
@@ -144,7 +136,7 @@ function NextLesson({ state, next, now }) {
   );
 }
 
-function CourseCard({ state }) {
+const CourseCard = memo(function CourseCard({ state }) {
   return (
     <Card title="My course">
       <State state={state}>
@@ -178,14 +170,11 @@ function CourseCard({ state }) {
       </State>
     </Card>
   );
-}
+});
 
-function SkillsCard({ state }) {
+const SkillsCard = memo(function SkillsCard({ state }) {
   return (
-    <Card
-      title="Skill passport"
-      actions={<Link className="sh-link" to="/progress">All skills <Icon name="arrowRight" size={16} /></Link>}
-    >
+    <Card title="Skill passport" actions={<Link className="link-action" to="/progress">All skills <Icon name="arrowRight" size={16} /></Link>}>
       <State state={state}>
         {(p) => {
           const started = p.skills.filter((s) => s.rating != null);
@@ -223,9 +212,9 @@ function SkillsCard({ state }) {
       </State>
     </Card>
   );
-}
+});
 
-function TestsCard({ state }) {
+const TestsCard = memo(function TestsCard({ state }) {
   return (
     <Card title="Licence & tests">
       <State state={state}>
@@ -234,8 +223,17 @@ function TestsCard({ state }) {
           const lic = p.licence;
           return (
             <div className="stack">
+              {lic && (
+                <div className="sh-licence">
+                  <LicenceStages stage={lic.stage} />
+                  {lic.stage === 'DL_FAILED' && <span className="small">Last driving test not passed. Book a retest with the front desk.</span>}
+                  {lic.ll_valid_till && <span className="small">LL valid till <strong>{date(lic.ll_valid_till)}</strong></span>}
+                  {lic.dl_eligible_on && <span className="small">Driving test from <strong>{date(lic.dl_eligible_on)}</strong></span>}
+                  {lic.next_test_at && <span className="small">Test booked <strong>{dateTime(lic.next_test_at)}</strong></span>}
+                </div>
+              )}
               <div className={`sh-check ${ll.ready ? 'is-ok' : ''}`}>
-                <Icon name={ll.ready ? 'checkCircle' : 'quiz'} size={22} />
+                <Icon name={ll.ready ? 'checkCircle' : 'quiz'} size={20} />
                 <div>
                   <strong>Learner's licence test</strong>
                   <p className="muted small">
@@ -246,7 +244,7 @@ function TestsCard({ state }) {
                 </div>
               </div>
               <div className={`sh-check ${dl.ready ? 'is-ok' : ''}`}>
-                <Icon name={dl.ready ? 'checkCircle' : 'car'} size={22} />
+                <Icon name={dl.ready ? 'checkCircle' : 'car'} size={20} />
                 <div>
                   <strong>Driving test</strong>
                   <p className="muted small">
@@ -254,14 +252,6 @@ function TestsCard({ state }) {
                   </p>
                 </div>
               </div>
-              {lic && (
-                <div className="sh-licence">
-                  <Badge tone="info">{label(lic.stage)}</Badge>
-                  {lic.ll_valid_till && <span className="small">LL valid till <strong>{date(lic.ll_valid_till)}</strong></span>}
-                  {lic.dl_eligible_on && <span className="small">Driving test from <strong>{date(lic.dl_eligible_on)}</strong></span>}
-                  {lic.next_test_at && <span className="small">Test booked <strong>{dateTime(lic.next_test_at)}</strong></span>}
-                </div>
-              )}
               <Link className="btn btn-secondary" to="/practice"><Icon name="quiz" size={18} /> Take a practice test</Link>
             </div>
           );
@@ -269,18 +259,18 @@ function TestsCard({ state }) {
       </State>
     </Card>
   );
-}
+});
 
-function FeesCard({ state }) {
+const FeesCard = memo(function FeesCard({ state }) {
   return (
-    <Card title="Fees" actions={<Link className="sh-link" to="/fees">Details <Icon name="arrowRight" size={16} /></Link>}>
+    <Card title="Fees" actions={<Link className="link-action" to="/fees">Details <Icon name="arrowRight" size={16} /></Link>}>
       <State state={state}>
         {(a) => {
           const nextInstalment = a.instalments.find((i) => !i.paid);
           if (a.totalDuePaise <= 0) {
             return (
               <div className="sh-fees is-clear">
-                <Icon name="checkCircle" size={28} />
+                <Icon name="checkCircle" size={24} />
                 <div>
                   <strong>All paid up</strong>
                   <p className="muted small">{a.invoices.length} invoice{a.invoices.length === 1 ? '' : 's'}, nothing due.</p>
@@ -306,15 +296,12 @@ function FeesCard({ state }) {
       </State>
     </Card>
   );
-}
+});
 
-function Upcoming({ state, upcoming }) {
+function Upcoming({ state }) {
+  const { upcoming } = useUpcoming(state);
   return (
-    <Card
-      title="Coming up"
-      className="sh-upcoming"
-      actions={<Link className="sh-link" to="/book">All lessons <Icon name="arrowRight" size={16} /></Link>}
-    >
+    <Card title="Coming up" className="sh-upcoming" actions={<Link className="link-action" to="/book">All lessons <Icon name="arrowRight" size={16} /></Link>}>
       <State state={state}>
         {() =>
           upcoming.length ? (
@@ -339,7 +326,7 @@ function Upcoming({ state, upcoming }) {
   );
 }
 
-function LatestNote({ state }) {
+const LatestNote = memo(function LatestNote({ state }) {
   return (
     <Card title="From your instructor" className="sh-note">
       <State state={state}>
@@ -359,4 +346,4 @@ function LatestNote({ state }) {
       </State>
     </Card>
   );
-}
+});

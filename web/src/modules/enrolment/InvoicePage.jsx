@@ -7,7 +7,7 @@ import { Badge, Button, Card, Loading, Page, useAsync } from '../../ui.jsx';
 // shown apart as paid on the learner's behalf (not taxed).
 export default function InvoicePage() {
   const { id } = useParams();
-  const invoice = useAsync(() => api.get(`/invoices/${id}`), [id]);
+  const invoice = useAsync((signal) => api.get(`/invoices/${id}`, undefined, { signal }), [id]);
   return (
     <Loading state={invoice}>
       {(inv) => {
