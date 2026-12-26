@@ -1,10 +1,16 @@
 import { query, withTransaction } from '../../db.js';
-import { badRequest, notFound, unauthorized } from '../../errors.js';
+import { badRequest, conflict, forbidden, notFound, unauthorized } from '../../errors.js';
 import { signToken } from '../../tokens.js';
 import { loadUserWithPermissions, recordAudit, ROLES } from './middleware.js';
 import { hashPassword, verifyPassword } from './password.js';
 
 const AUTH_TTL_SECONDS = 7 * 24 * 3600;
+const ROLE_NAMES = {
+  OWNER: 'Owner',
+  STAFF: 'Front Desk Staff',
+  INSTRUCTOR: 'Instructor',
+  LEARNER: 'Learner',
+};
 
 export const ALL_PERMISSIONS = [
   { key: 'scheduling:read', group: 'Scheduling', label: 'View availability and bookable learners' },
@@ -29,7 +35,7 @@ export const ALL_PERMISSIONS = [
   { key: 'rbac:manage', group: 'Administration', label: 'Manage users, roles, permissions, and audit log' },
 ];
 
-export async function login({ identifier, password, ip }) {
+export async function login({ identifier, password, expectedRole = null, ip }) {
   const normalized = identifier.trim().toLowerCase();
   const { rows } = await query(
     `SELECT id, password_hash, is_active, role
@@ -47,12 +53,83 @@ export async function login({ identifier, password, ip }) {
     await recordAudit({ userId: account.id, actorRole: account.role, action: 'LOGIN_DISABLED', target: normalized, allowed: false, ip });
     throw unauthorized('This account is disabled. Contact the school owner.');
   }
+  if (expectedRole && account.role !== expectedRole) {
+    await recordAudit({
+      userId: account.id,
+      actorRole: account.role,
+      action: 'LOGIN_ROLE_MISMATCH',
+      target: normalized,
+      allowed: false,
+      ip,
+      meta: { expectedRole, actualRole: account.role },
+    });
+    throw forbidden(
+      `This account is registered under the ${ROLE_NAMES[account.role] ?? account.role} role, not ${ROLE_NAMES[expectedRole] ?? expectedRole}.`
+    );
+  }
 
   await query('UPDATE app_user SET last_login_at = now() WHERE id = $1', [account.id]);
   const user = await loadUserWithPermissions(account.id);
   const token = signToken({ s: 'auth', uid: user.id, role: user.role }, AUTH_TTL_SECONDS);
   await recordAudit({ userId: user.id, actorRole: user.role, action: 'LOGIN', target: user.username, allowed: true, ip });
   return { token, user };
+}
+
+export async function activateLearner({ phone, dob, username, password, ip }) {
+  const { rows: found } = await query(
+    `SELECT ln.id AS learner_id, p.full_name, p.phone
+     FROM learner ln
+     JOIN person p ON p.id = ln.person_id
+     WHERE p.phone = $1 AND p.dob = $2::date
+     LIMIT 1`,
+    [phone, dob]
+  );
+  const learner = found[0];
+  if (!learner) {
+    await recordAudit({ action: 'LEARNER_ACTIVATE_FAILED', target: phone, allowed: false, ip });
+    throw badRequest('No enrolled learner matches that phone number and date of birth.');
+  }
+
+  const existing = await query('SELECT id FROM app_user WHERE learner_id = $1', [learner.learner_id]);
+  if (existing.rows.length) {
+    throw conflict('This learner already has an active portal account. Please sign in.');
+  }
+
+  const { rows } = await query(
+    `INSERT INTO app_user (username, full_name, phone, password_hash, role, learner_id)
+     VALUES ($1, $2, $3, $4, 'LEARNER', $5)
+     RETURNING id`,
+    [username.toLowerCase(), learner.full_name, learner.phone, hashPassword(password), learner.learner_id]
+  );
+  const user = await loadUserWithPermissions(rows[0].id);
+  const token = signToken({ s: 'auth', uid: user.id, role: user.role }, AUTH_TTL_SECONDS);
+  await recordAudit({
+    userId: user.id,
+    actorRole: user.role,
+    action: 'LEARNER_ACTIVATED',
+    target: user.username,
+    allowed: true,
+    ip,
+  });
+  return { token, user };
+}
+
+export async function changePassword(actor, { currentPassword, newPassword, ip }) {
+  const { rows } = await query('SELECT id, password_hash FROM app_user WHERE id = $1', [actor.id]);
+  const account = rows[0];
+  if (!account || !verifyPassword(currentPassword, account.password_hash)) {
+    throw unauthorized('Current password is incorrect.');
+  }
+  await query('UPDATE app_user SET password_hash = $2 WHERE id = $1', [actor.id, hashPassword(newPassword)]);
+  await recordAudit({
+    userId: actor.id,
+    actorRole: actor.role,
+    action: 'PASSWORD_CHANGED',
+    target: actor.username,
+    allowed: true,
+    ip,
+  });
+  return { ok: true };
 }
 
 export async function listUsers() {
