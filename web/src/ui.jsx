@@ -1,4 +1,4 @@
-import { Component, useCallback, useEffect, useRef, useState } from 'react';
+import { Component, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 // Small shared component kit so every page looks the same.
 
@@ -6,11 +6,11 @@ export function Page({ title, subtitle, actions, children }) {
   return (
     <div className="page">
       <header className="page-head">
-        <div>
+        <div className="page-title">
           <h1>{title}</h1>
           {subtitle && <p className="muted">{subtitle}</p>}
         </div>
-        {actions && <div className="row">{actions}</div>}
+        {actions && <div className="row page-actions">{actions}</div>}
       </header>
       {children}
     </div>
@@ -19,7 +19,7 @@ export function Page({ title, subtitle, actions, children }) {
 
 export function Card({ title, actions, children, className = '' }) {
   return (
-    <section className={`card ${className}`}>
+    <section className={`card ${className}`.trim()}>
       {(title || actions) && (
         <div className="card-head">
           {title && <h2>{title}</h2>}
@@ -131,14 +131,51 @@ export function ProgressRing({ value = 0, max = 1, extra = 0, size = 132, stroke
   );
 }
 
+// Odoo's status bar: the stages of a process as arrows, the current one filled.
+// steps: [{ key, label }]; current: key of the stage reached; failed: show the
+// current stage in red (for example a failed driving test).
+export function Statusbar({ steps, current, failed = false, label }) {
+  const at = steps.findIndex((s) => s.key === current);
+  return (
+    <ol className="statusbar" aria-label={label}>
+      {steps.map((s, i) => (
+        <li
+          key={s.key}
+          className={i < at ? 'is-done' : i === at ? (failed ? 'is-current is-failed' : 'is-current') : undefined}
+          aria-current={i === at ? 'step' : undefined}
+        >
+          {s.label}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+// Answers of recent requests, by the `key` a page passes to useAsync. Coming
+// back to a page shows the last answer at once while a fresh one loads.
+// Cleared whenever someone signs in or out (auth.jsx), so a shared front-desk
+// computer never shows one person's data to the next.
+const cache = new Map();
+const CACHE_LIMIT = 60;
+
+export function clearAsyncCache() {
+  cache.clear();
+}
+
 // Loads data and gives back { data, error, loading, reload }.
 // fn receives an AbortSignal; pass it on (api.get(path, params, { signal })) and
 // a request that is no longer needed is cancelled: the user typed another
 // letter, picked another day, or left the page. Whether or not fn uses it, a
 // response that arrives after a newer request started is ignored, so a slow old
 // answer can never overwrite a newer one on screen.
-export function useAsync(fn, deps = []) {
-  const [state, setState] = useState({ loading: true, data: null, error: null });
+// The returned object keeps its identity until something changes, so it can be
+// passed to memoised components without re-rendering them.
+// options.key: remember the answer under this key (see the cache above).
+export function useAsync(fn, deps = [], { key } = {}) {
+  const [state, setState] = useState(() => {
+    const hit = key != null && cache.has(key);
+    return { loading: true, data: hit ? cache.get(key) : null, error: null };
+  });
   const latest = useRef(null);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const run = useCallback(() => {
@@ -148,15 +185,23 @@ export function useAsync(fn, deps = []) {
     const isLatest = () => latest.current === controller && !controller.signal.aborted;
     setState((s) => (s.loading ? s : { ...s, loading: true }));
     return new Promise((resolve) => resolve(fn(controller.signal))).then(
-      (data) => isLatest() && setState({ loading: false, data, error: null }),
+      (data) => {
+        if (!isLatest()) return;
+        if (key != null) {
+          cache.delete(key);
+          cache.set(key, data);
+          if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value);
+        }
+        setState({ loading: false, data, error: null });
+      },
       (error) => isLatest() && setState({ loading: false, data: null, error })
     );
-  }, deps);
+  }, [...deps, key]);
   useEffect(() => {
     run();
     return () => latest.current?.abort();
   }, [run]);
-  return { ...state, reload: run };
+  return useMemo(() => ({ ...state, reload: run }), [state, run]);
 }
 
 // Returns `value` once it has stopped changing for `ms`. Search boxes use it so
@@ -168,6 +213,41 @@ export function useDebouncedValue(value, ms = 250) {
     return () => clearTimeout(t);
   }, [value, ms]);
   return settled;
+}
+
+// React.lazy with a preload() that starts the download early (when a menu
+// entry is hovered, or while the browser is idle), so opening the page does
+// not wait for the network. registry.js exposes it as route.preload.
+// If the page's file is gone because a new version was deployed while this
+// tab was open, the app reloads once to pick up the new files.
+const STALE_CHUNK = /dynamically imported module|Importing a module script failed|error loading dynamically imported/i;
+const RELOADED_AT = 'firstgear:reloaded-at';
+
+export function reloadForNewVersion() {
+  const last = Number(sessionStorage.getItem(RELOADED_AT) ?? 0);
+  if (Date.now() - last < 10_000) return false; // just reloaded: show the error instead of looping
+  sessionStorage.setItem(RELOADED_AT, String(Date.now()));
+  window.location.reload();
+  return true;
+}
+
+export function lazyPage(load) {
+  let pending = null;
+  const preload = () => {
+    pending ??= load().catch((err) => {
+      pending = null; // allow a retry later
+      throw err;
+    });
+    return pending;
+  };
+  const Lazy = lazy(() =>
+    preload().catch((err) => {
+      if (STALE_CHUNK.test(err?.message ?? '') && reloadForNewVersion()) return new Promise(() => {});
+      throw err;
+    })
+  );
+  Lazy.preload = () => preload().catch(() => {});
+  return Lazy;
 }
 
 // Keeps a crash in one page (or a page chunk that failed to download after a

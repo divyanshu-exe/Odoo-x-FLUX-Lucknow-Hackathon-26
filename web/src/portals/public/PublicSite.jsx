@@ -37,7 +37,7 @@ function SignInGate() {
   if (!appPaths.some((p) => matchPath(p, pathname))) {
     return (
       <SiteLayout>
-        <div className="site-section">
+        <div className="lp-section">
           <NotFound homeLabel="Back to the website" />
         </div>
       </SiteLayout>
@@ -64,6 +64,12 @@ function SiteLayout({ children }) {
   const [open, setOpen] = useState(false);
   const { pathname, hash } = useLocation();
   useEffect(() => setOpen(false), [pathname, hash]);
+  // Smooth scrolling to the sections, only while the website is on screen.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.add('site-smooth');
+    return () => root.classList.remove('site-smooth');
+  }, []);
 
   return (
     <div className="site theme-public">
@@ -71,7 +77,7 @@ function SiteLayout({ children }) {
       <header className="site-header">
         <div className="site-header-inner">
           <Brand tag="Driving School · Pune" />
-          <nav className={`site-nav ${open ? 'open' : ''}`} aria-label="Website">
+          <nav className={`site-nav${open ? ' open' : ''}`} aria-label="Website">
             {SITE_LINKS.map((l) => (
               <a key={l.href} href={l.href} onClick={() => setOpen(false)}>{l.label}</a>
             ))}
@@ -79,9 +85,7 @@ function SiteLayout({ children }) {
           </nav>
           <div className="site-actions">
             <Link to="/staff/login" className="site-staff-link">Staff login</Link>
-            <Link to="/login" className="btn btn-primary">
-              <Icon name="user" size={18} /> Student login
-            </Link>
+            <Link to="/login" className="btn btn-primary">Student login</Link>
             <button
               type="button"
               className="site-menu-toggle"

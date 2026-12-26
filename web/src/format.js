@@ -90,9 +90,14 @@ export const istMs = (ymd, hhmm = '00:00') => Date.parse(istIso(ymd, hhmm));
 // "LATE_CANCEL" -> "Late cancel"; short codes like UPI, LMV or RTO stay in
 // capitals, also inside longer codes: "LL_ISSUED" -> "LL issued".
 const KEEP = new Set(['UPI', 'GST', 'LL', 'DL', 'RTO', 'PUC', 'RC', 'LMV', 'MCWG', 'SMS', 'PASS', 'FAIL']);
+// Names with their own spelling.
+const NAMES = { WHATSAPP: 'WhatsApp' };
 export const label = (code) => {
   const s = (code ?? '').toString();
   if (KEEP.has(s)) return s;
-  const text = s.split('_').map((w) => (KEEP.has(w.toUpperCase()) ? w.toUpperCase() : w.toLowerCase())).join(' ');
+  const text = s
+    .split('_')
+    .map((w) => NAMES[w.toUpperCase()] ?? (KEEP.has(w.toUpperCase()) ? w.toUpperCase() : w.toLowerCase()))
+    .join(' ');
   return text.charAt(0).toUpperCase() + text.slice(1);
 };

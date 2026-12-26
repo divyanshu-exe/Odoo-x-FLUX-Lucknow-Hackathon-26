@@ -52,15 +52,7 @@ const AUDIENCES = {
   student: {
     theme: 'theme-student',
     roles: ['LEARNER'],
-    eyebrow: 'Student portal',
-    title: 'Your driving journey, in one place',
-    lead: "Book lessons, follow your skills after every lesson and get ready for the learner's licence test.",
-    points: [
-      { icon: 'calendarPlus', text: 'Book and cancel your own lessons' },
-      { icon: 'trend', text: 'See your skill passport after every lesson' },
-      { icon: 'quiz', text: 'Take LL practice tests in the real format' },
-      { icon: 'wallet', text: 'Check your fees and pay by UPI' },
-    ],
+    portal: 'Student portal',
     heading: 'Student sign in',
     intro: 'Use the username, phone number or email you registered with.',
     switchText: 'Instructor, front desk or owner?',
@@ -70,16 +62,9 @@ const AUDIENCES = {
   staff: {
     theme: 'theme-console',
     roles: ['OWNER', 'STAFF', 'INSTRUCTOR'],
-    eyebrow: 'Staff portal',
-    title: 'Every role gets its own workspace',
-    lead: 'Sign in with the account the owner issued to you. You will land in the workspace made for your role.',
-    points: [
-      { icon: 'chart', text: 'Owner: income, dues, fleet costs and user access' },
-      { icon: 'phone', text: 'Front desk: enquiries, enrolment, invoices and the timetable' },
-      { icon: 'star', text: "Instructor: today's lessons, skill ratings and vehicle checks" },
-    ],
+    portal: 'Staff portal',
     heading: 'Staff sign in',
-    intro: 'Choose your role, then sign in.',
+    intro: 'Choose your role, then sign in with the account the owner issued to you.',
     switchText: 'Learning to drive with us?',
     switchCta: 'Student sign in',
     switchPath: '/login',
@@ -143,47 +128,35 @@ export default function LoginPage({ audience = 'student', onSwitchAudience, noti
     </Link>
   );
 
+  // Laid out like Odoo's own sign-in page: the logo, one plain card, nothing else.
   return (
     <div className={`auth auth-${audience} ${config.theme}`}>
-      <aside className="auth-aside">
+      <header className="auth-top">
         <Link to="/" className="auth-back">
           <Icon name="arrowLeft" size={16} /> Back to website
         </Link>
-        <div className="auth-aside-body">
+      </header>
+
+      <main className="auth-main" id="main">
+        <div className="auth-panel">
           <div className="auth-brand">
             <BrandMark size="lg" />
             <div>
               <strong>FirstGear</strong>
-              <span>Driving School · Pune</span>
+              <span>{config.portal} · Driving School, Pune</span>
             </div>
           </div>
-          <p className="auth-eyebrow">{config.eyebrow}</p>
-          <h1>{config.title}</h1>
-          <p className="auth-lead">{config.lead}</p>
-          <ul className="auth-points">
-            {config.points.map((pt) => (
-              <li key={pt.text}>
-                <span className="auth-point-icon"><Icon name={pt.icon} size={18} /></span>
-                {pt.text}
-              </li>
-            ))}
-          </ul>
-        </div>
-        <p className="auth-aside-foot">All times in IST · Lessons from 6 AM to 8 PM</p>
-      </aside>
 
-      <main className="auth-main" id="main">
-        <div className="auth-panel">
           {mode === 'login' ? (
             <section className="auth-card" aria-labelledby="auth-heading">
               <header className="auth-card-head">
-                <h2 id="auth-heading">{config.heading}</h2>
+                <h1 id="auth-heading">{config.heading}</h1>
                 <p className="muted small">{config.intro}</p>
               </header>
               {notice && <Alert tone="info">{notice}</Alert>}
 
               {portals.length > 1 && (
-                <div className="role-tabs" role="tablist" aria-label="Login role portals">
+                <div className="role-tabs" role="tablist" aria-label="Sign in as">
                   {portals.map((p) => (
                     <button
                       key={p.role}
@@ -243,7 +216,7 @@ export default function LoginPage({ audience = 'student', onSwitchAudience, noti
                   </Button>
                 </div>
               ) : (
-                <p className="muted small">Staff and instructor accounts are issued by the school Owner in Users &amp; Access.</p>
+                <p className="muted small">Staff and instructor accounts are issued by the school owner in Users &amp; Access.</p>
               )}
             </section>
           ) : (
@@ -252,9 +225,9 @@ export default function LoginPage({ audience = 'student', onSwitchAudience, noti
                 <Button variant="ghost" small onClick={() => setMode('login')}>
                   <Icon name="arrowLeft" size={16} /> Back to sign in
                 </Button>
-                <h2 id="activate-heading">Activate learner login</h2>
+                <h1 id="activate-heading">Activate learner login</h1>
                 <p className="muted small">
-                  Verify your registered mobile number and date of birth to set up your Learner portal username and password.
+                  Confirm the mobile number and date of birth the front desk saved, then choose your username and password.
                 </p>
               </header>
               <ErrorBox error={submitActivate.error} />
@@ -269,7 +242,7 @@ export default function LoginPage({ audience = 'student', onSwitchAudience, noti
                   <Field label="Registered mobile number" error={submitActivate.fields.phone}>
                     <input
                       value={act.phone}
-                      onChange={(e) => setAct({ ...act, phone: e.target.value })}
+                      onChange={(e) => setAct((a) => ({ ...a, phone: e.target.value }))}
                       placeholder="10-digit mobile"
                       inputMode="tel"
                       autoComplete="tel"
@@ -280,7 +253,7 @@ export default function LoginPage({ audience = 'student', onSwitchAudience, noti
                     <input
                       type="date"
                       value={act.dob}
-                      onChange={(e) => setAct({ ...act, dob: e.target.value })}
+                      onChange={(e) => setAct((a) => ({ ...a, dob: e.target.value }))}
                       required
                     />
                   </Field>
@@ -288,7 +261,7 @@ export default function LoginPage({ audience = 'student', onSwitchAudience, noti
                 <Field label="Choose username" error={submitActivate.fields.username}>
                   <input
                     value={act.username}
-                    onChange={(e) => setAct({ ...act, username: e.target.value })}
+                    onChange={(e) => setAct((a) => ({ ...a, username: e.target.value }))}
                     placeholder="e.g. tanvi.kale"
                     autoComplete="username"
                     required
@@ -298,7 +271,7 @@ export default function LoginPage({ audience = 'student', onSwitchAudience, noti
                   <input
                     type="password"
                     value={act.password}
-                    onChange={(e) => setAct({ ...act, password: e.target.value })}
+                    onChange={(e) => setAct((a) => ({ ...a, password: e.target.value }))}
                     placeholder="Minimum 6 characters"
                     autoComplete="new-password"
                     required

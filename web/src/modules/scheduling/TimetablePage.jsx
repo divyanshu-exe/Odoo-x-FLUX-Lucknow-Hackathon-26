@@ -3,7 +3,9 @@ import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { HOUR, MINUTE, addDays, date as fmtDate, istMs, label, time, todayIST } from '../../format.js';
 import Gantt from '../../gantt.jsx';
+import Icon from '../../icons.jsx';
 import { Alert, Badge, Button, Card, Loading, Page, useAsync } from '../../ui.jsx';
+import './scheduling.css';
 
 const KINDS = ['PRACTICAL', 'EXTRA', 'TRIAL', 'REFRESHER', 'TEST_DAY'];
 // Zoom = minimum width in px of the 6 AM - 8 PM area (14 hours).
@@ -76,10 +78,16 @@ export default function TimetablePage() {
       subtitle="Every instructor and vehicle from 6 AM to 8 PM. The database refuses any overlap."
       actions={
         <>
-          <Button variant="ghost" onClick={() => goTo(addDays(date, -1))}>Prev day</Button>
           <Button variant="ghost" onClick={() => goTo(todayIST())} disabled={date === todayIST()}>Today</Button>
+          <span className="btn-group" role="group" aria-label="Day">
+            <Button variant="ghost" onClick={() => goTo(addDays(date, -1))} aria-label="Previous day" title="Previous day">
+              <Icon name="chevronLeft" size={18} />
+            </Button>
+            <Button variant="ghost" onClick={() => goTo(addDays(date, 1))} aria-label="Next day" title="Next day">
+              <Icon name="chevronRight" size={18} />
+            </Button>
+          </span>
           <input type="date" value={date} onChange={(e) => goTo(e.target.value)} aria-label="Day" />
-          <Button variant="ghost" onClick={() => goTo(addDays(date, 1))}>Next day</Button>
           <select value={view} onChange={(e) => setView(e.target.value)} aria-label="Rows">
             <option value="instructors">By instructor</option>
             <option value="vehicles">By vehicle</option>
@@ -98,7 +106,7 @@ export default function TimetablePage() {
                   {chart.stats.done} done · {chart.stats.pickups} pick-ups
                   {b.daylight ? ` · sunrise ${time(b.daylight.sunrise)} · sunset ${time(b.daylight.sunset)}` : ' · no sunrise data yet'}
                 </span>
-                <span className="row" role="group" aria-label="Zoom">
+                <span className="btn-group" role="group" aria-label="Zoom">
                   {ZOOMS.map((z) => (
                     <Button key={z.key} small variant={z.key === zoom ? 'primary' : 'ghost'} aria-pressed={z.key === zoom} onClick={() => setZoom(z.key)}>{z.label}</Button>
                   ))}

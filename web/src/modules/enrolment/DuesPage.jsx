@@ -4,7 +4,7 @@ import { Card, Empty, Loading, Page, useAsync } from '../../ui.jsx';
 
 // Who still owes us? Many pay half on joining and the rest before the test.
 export default function DuesPage() {
-  const dues = useAsync(() => api.get('/dues'), []);
+  const dues = useAsync((signal) => api.get('/dues', undefined, { signal }), []);
   return (
     <Page title="Dues" subtitle="Learners with money still to pay, largest first.">
       <Card>

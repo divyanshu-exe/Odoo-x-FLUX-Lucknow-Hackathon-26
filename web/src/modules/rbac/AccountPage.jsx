@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ROLE_LABEL, ROLE_TONE, useAuth } from '../../auth.jsx';
-import { initials } from '../../portals/shared.jsx';
+import { Avatar } from '../../portals/shared.jsx';
 import { Alert, Badge, Button, Card, ErrorBox, Field, Page, useSubmit } from '../../ui.jsx';
 
 export default function AccountPage() {
@@ -26,7 +26,7 @@ export default function AccountPage() {
       <div className="grid grid-2">
         <Card title="Profile & role">
           <div className="account-head">
-            <span className="avatar avatar-xl" aria-hidden="true">{initials(user.fullName)}</span>
+            <Avatar name={user.fullName} size="xl" />
             <div>
               <h2>{user.fullName}</h2>
               <Badge tone={ROLE_TONE[user.role] ?? 'neutral'}>{ROLE_LABEL[user.role] ?? user.role}</Badge>
@@ -39,7 +39,7 @@ export default function AccountPage() {
           </dl>
           {!isLearner && (
             <div>
-              <div className="field-label" style={{ marginBottom: 6 }}>
+              <div className="field-label perm-label">
                 Active permissions ({user.permissions.length})
               </div>
               <div className="row">

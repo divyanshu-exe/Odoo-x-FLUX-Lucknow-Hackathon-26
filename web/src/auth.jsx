@@ -1,8 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, clearAuthToken, getAuthToken, setAuthToken } from './api.js';
 import Icon from './icons.jsx';
-import { Alert, Card, Page } from './ui.jsx';
+import { Alert, Card, Page, clearAsyncCache } from './ui.jsx';
 
 const AuthContext = createContext(null);
 
@@ -29,6 +29,13 @@ export const ROLE_HOME = {
   LEARNER: '/',
 };
 
+// Starts a new session in the browser: remembered answers belong to the
+// previous person, so they go (see useAsync's cache in ui.jsx).
+function startSession(setUser, user) {
+  clearAsyncCache();
+  setUser(user);
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(() => Boolean(getAuthToken()));
@@ -46,7 +53,7 @@ export function AuthProvider({ children }) {
       return me;
     } catch {
       clearAuthToken();
-      setUser(null);
+      startSession(setUser, null);
       return null;
     } finally {
       setLoading(false);
@@ -56,62 +63,62 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     refreshUser();
     const onUnauthorized = () => {
-      setUser(null);
+      startSession(setUser, null);
       setLoading(false);
     };
     window.addEventListener('firstgear:unauthorized', onUnauthorized);
     return () => window.removeEventListener('firstgear:unauthorized', onUnauthorized);
   }, [refreshUser]);
 
-  async function login(identifier, password, expectedRole) {
+  const login = useCallback(async (identifier, password, expectedRole) => {
     const res = await api.post('/auth/login', {
       identifier,
       password,
       ...(expectedRole ? { expectedRole } : {}),
     });
     setAuthToken(res.token);
-    setUser(res.user);
+    startSession(setUser, res.user);
     return res.user;
-  }
+  }, []);
 
-  async function activateLearner(payload) {
+  const activateLearner = useCallback(async (payload) => {
     const res = await api.post('/auth/activate-learner', payload);
     setAuthToken(res.token);
-    setUser(res.user);
+    startSession(setUser, res.user);
     return res.user;
-  }
+  }, []);
 
-  async function changePassword(currentPassword, newPassword) {
-    return api.post('/auth/change-password', { currentPassword, newPassword });
-  }
+  const changePassword = useCallback(
+    (currentPassword, newPassword) => api.post('/auth/change-password', { currentPassword, newPassword }),
+    []
+  );
 
-  async function logout() {
+  const logout = useCallback(async () => {
     try {
       if (getAuthToken()) await api.post('/auth/logout', {});
     } catch {
       // Clear local session regardless of network state.
     }
     clearAuthToken();
-    setUser(null);
-  }
+    startSession(setUser, null);
+  }, []);
 
-  const hasPermission = useCallback(
-    (perm) => Boolean(user?.permissions?.includes(perm)),
-    [user]
-  );
-
+  // Permission checks run for every menu entry and widget, so they look up a Set.
+  const permissions = useMemo(() => new Set(user?.permissions ?? []), [user]);
+  const hasPermission = useCallback((perm) => permissions.has(perm), [permissions]);
   const hasAnyPermission = useCallback(
-    (perms) => !perms?.length || perms.some((p) => user?.permissions?.includes(p)),
-    [user]
+    (perms) => !perms?.length || perms.some((p) => permissions.has(p)),
+    [permissions]
   );
 
-  return (
-    <AuthContext.Provider
-      value={{ user, loading, login, activateLearner, changePassword, logout, refreshUser, hasPermission, hasAnyPermission }}
-    >
-      {children}
-    </AuthContext.Provider>
+  // One object per change of user or loading state, so components that read
+  // the context are not re-rendered for nothing.
+  const value = useMemo(
+    () => ({ user, loading, login, activateLearner, changePassword, logout, refreshUser, hasPermission, hasAnyPermission }),
+    [user, loading, login, activateLearner, changePassword, logout, refreshUser, hasPermission, hasAnyPermission]
   );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {
@@ -124,7 +131,7 @@ export function RequirePermission({ permissions, children }) {
   const { user, hasAnyPermission } = useAuth();
   if (hasAnyPermission(permissions)) return children;
   return (
-    <Page title="Access denied" subtitle="Role-Based Access Control blocked this page.">
+    <Page title="Access denied" subtitle="Your role cannot open this page.">
       <Card>
         <div className="state-box">
           <span className="state-icon"><Icon name="lock" size={28} /></span>
@@ -132,7 +139,7 @@ export function RequirePermission({ permissions, children }) {
             Your account (<strong>{user?.fullName}</strong> · <strong>{ROLE_LABEL[user?.role] ?? user?.role}</strong>) does not have permission to view this screen.
           </Alert>
           <p className="muted small">
-            Required permission: <code>{(permissions ?? []).join(' or ')}</code>. Ask the school owner to update role permissions in <strong>Users &amp; Access</strong> if needed.
+            Required permission: <code>{(permissions ?? []).join(' or ')}</code>. The school owner can grant it in <strong>Users &amp; Access</strong>.
           </p>
           <Link className="btn btn-primary" to="/">Back to home</Link>
         </div>

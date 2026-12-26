@@ -4,6 +4,7 @@ import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { label, time, todayIST } from '../../format.js';
 import { Alert, Badge, Button, Card, Empty, ErrorBox, Field, Loading, Page, useAsync, useSubmit } from '../../ui.jsx';
+import './progress.css';
 
 const RATING_HELP = { 1: 'Introduced', 2: 'Needs help', 3: 'Mostly on own', 4: 'Test-ready' };
 
@@ -11,13 +12,17 @@ const RATING_HELP = { 1: 'Introduced', 2: 'Needs help', 3: 'Mostly on own', 4: '
 export default function RateLessonPage() {
   const { user } = useAuth();
   const isInstructor = user.role === 'INSTRUCTOR' && Boolean(user.instructorId);
-  const instructors = useAsync(() => api.get('/scheduling/instructors'), []);
+  // An instructor rates their own lessons and never needs the list of instructors.
+  const instructors = useAsync((signal) => (isInstructor ? Promise.resolve([]) : api.get('/scheduling/instructors', undefined, { signal })), [isInstructor]);
   const [instructorId, setInstructorId] = useState(() => (isInstructor ? user.instructorId : null));
   // ?date=YYYY-MM-DD&lesson=ID (links from the instructor's Today screen) open that day and lesson.
   const [params] = useSearchParams();
   const [date, setDate] = useState(() => (/^\d{4}-\d{2}-\d{2}$/.test(params.get('date') ?? '') ? params.get('date') : todayIST()));
   const [lessonId, setLessonId] = useState(() => Number(params.get('lesson')) || null);
-  const day = useAsync(() => (instructorId ? api.get('/progress/instructor-day', { instructorId, date }) : Promise.resolve([])), [instructorId, date]);
+  const day = useAsync(
+    (signal) => (instructorId ? api.get('/progress/instructor-day', { instructorId, date }, { signal }) : Promise.resolve([])),
+    [instructorId, date]
+  );
 
   return (
     <Page title="After the lesson" subtitle="Instructor view: rate each skill practised, 1 to 4. Any instructor sees it next time.">
@@ -39,9 +44,12 @@ export default function RateLessonPage() {
               <table>
                 <tbody>
                   {lessons.map((l) => (
-                    <tr key={l.id} onClick={() => setLessonId(l.id)} style={{ cursor: 'pointer' }} className={lessonId === l.id ? 'highlight' : ''}>
-                      <td>{time(l.starts_at)}</td>
-                      <td><strong>{l.learner_name}</strong><br /><span className="muted small">{label(l.kind)} · {l.vehicle_code}</span></td>
+                    <tr key={l.id} onClick={() => setLessonId(l.id)} className={`is-clickable${lessonId === l.id ? ' is-selected' : ''}`}>
+                      <td className="nowrap">{time(l.starts_at)}</td>
+                      <td>
+                        <button type="button" className="cell-button" aria-pressed={lessonId === l.id}><strong>{l.learner_name}</strong></button>
+                        <br /><span className="muted small">{label(l.kind)} · {l.vehicle_code}</span>
+                      </td>
                       <td className="right">{l.rated ? <Badge tone="success">Rated</Badge> : <Badge>{label(l.status)}</Badge>}</td>
                     </tr>
                   ))}
@@ -57,7 +65,7 @@ export default function RateLessonPage() {
 }
 
 function RatingSheet({ lessonId, onSaved }) {
-  const sheet = useAsync(() => api.get(`/lessons/${lessonId}/rating-sheet`), [lessonId]);
+  const sheet = useAsync((signal) => api.get(`/lessons/${lessonId}/rating-sheet`, undefined, { signal }), [lessonId]);
   const [ratings, setRatings] = useState({});
   const [note, setNote] = useState('');
   const [saved, setSaved] = useState(false);
@@ -99,6 +107,8 @@ function RatingSheet({ lessonId, onSaved }) {
                       key={n}
                       type="button"
                       title={RATING_HELP[n]}
+                      aria-label={`${k.name}: ${n}, ${RATING_HELP[n]}`}
+                      aria-pressed={ratings[k.id] === n}
                       className={ratings[k.id] === n ? 'on' : ''}
                       onClick={() => setRatings((r) => (r[k.id] === n ? Object.fromEntries(Object.entries(r).filter(([id]) => Number(id) !== k.id)) : { ...r, [k.id]: n }))}
                     >

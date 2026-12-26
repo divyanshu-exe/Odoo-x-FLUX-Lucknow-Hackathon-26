@@ -1,12 +1,12 @@
-import { lazy } from 'react';
-import './progress.css';
+import { lazyPage } from '../../ui.jsx';
 
-// Pages load on first visit (code splitting), not with the app shell.
-const LicencePage = lazy(() => import('./LicencePage.jsx'));
-const MockTestPage = lazy(() => import('./MockTestPage.jsx'));
-const ProgressPage = lazy(() => import('./ProgressPage.jsx'));
-const PublicProgressPage = lazy(() => import('./PublicProgressPage.jsx'));
-const RateLessonPage = lazy(() => import('./RateLessonPage.jsx'));
+// Pages load on first visit (code splitting), not with the app shell. Their
+// styles (progress.css) travel with them, so the website never downloads them.
+const LicencePage = lazyPage(() => import('./LicencePage.jsx'));
+const MockTestPage = lazyPage(() => import('./MockTestPage.jsx'));
+const ProgressPage = lazyPage(() => import('./ProgressPage.jsx'));
+const PublicProgressPage = lazyPage(() => import('./PublicProgressPage.jsx'));
+const RateLessonPage = lazyPage(() => import('./RateLessonPage.jsx'));
 
 export default {
   id: 'progress',

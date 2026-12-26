@@ -7,7 +7,7 @@ import { Badge, Button, Card, Empty, Loading, Page, useAsync } from '../../ui.js
 // out automatically; without one, staff send each in one click via WhatsApp.
 export default function MessagesPage() {
   const [status, setStatus] = useState('QUEUED');
-  const messages = useAsync(() => api.get('/messages', { status }), [status]);
+  const messages = useAsync((signal) => api.get('/messages', { status }, { signal }), [status]);
   async function sent(m) {
     await api.post(`/messages/${m.id}/sent`);
     messages.reload();

@@ -89,7 +89,7 @@ const FAQ = [
   },
   {
     q: 'Are early-morning lessons safe for beginners?',
-    a: 'Beginners are not booked before sunrise or after sunset. Slots are checked against the day\'s sunrise and sunset times in Pune.',
+    a: "Beginners are not booked before sunrise or after sunset. Slots are checked against the day's sunrise and sunset times in Pune.",
   },
   {
     q: 'When can I take the driving test?',
@@ -101,117 +101,129 @@ const FAQ = [
   },
 ];
 
+// A hand-drawn underline under a few words, the way Odoo's own website marks
+// the key words of a headline. Decorative: screen readers only get the text.
+function Scribble({ children }) {
+  return (
+    <span className="scribble">
+      {children}
+      <svg viewBox="0 0 220 14" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+        <path d="M3 10.5C38 5.2 79 3.4 121 5.1c33 1.3 64 2.8 96-0.6" />
+      </svg>
+    </span>
+  );
+}
+
 export default function LandingPage() {
   return (
     <>
-      <section className="hero" aria-labelledby="hero-title">
-        <div className="hero-inner">
-          <div className="hero-copy">
-            <p className="eyebrow">
-              <Icon name="mapPin" size={16} /> Pune · Lessons from 6 AM to 8 PM
+      <section className="lp-hero" aria-labelledby="hero-title">
+        <div className="lp-container lp-hero-grid">
+          <div className="lp-hero-copy">
+            <p className="lp-kicker">
+              <Icon name="mapPin" size={16} /> Pune · lessons from 6 AM to 8 PM
             </p>
             <h1 id="hero-title">
-              Learn to drive with <span className="hero-highlight">confidence</span>.
+              Learn to drive in Pune, from <Scribble>first gear</Scribble> to licence.
             </h1>
-            <p className="hero-lead">
+            <p className="lp-lead">
               Dual-control cars and scooters, patient instructors, and a student app that keeps your lessons, skills and
               licence dates in one place.
             </p>
-            <div className="hero-cta">
+            <div className="lp-cta">
               <Link to="/login" className="btn btn-primary btn-lg">
-                <Icon name="user" /> Student login
+                Student login
               </Link>
-              <Link to="/login?activate=1" className="btn btn-ghost btn-lg">
+              <Link to="/login?activate=1" className="btn btn-secondary btn-lg">
                 Activate your account
               </Link>
             </div>
-            <ul className="hero-points">
-              <li><Icon name="checkCircle" size={18} /> Women instructors on request</li>
-              <li><Icon name="checkCircle" size={18} /> Home pick-up</li>
-              <li><Icon name="checkCircle" size={18} /> Licence support</li>
+            <ul className="lp-points">
+              <li><Icon name="check" size={18} /> Women instructors on request</li>
+              <li><Icon name="check" size={18} /> Home pick-up</li>
+              <li><Icon name="check" size={18} /> Licence support</li>
             </ul>
           </div>
 
-          {/* An illustration of the student app, not live data. */}
-          <div className="hero-visual" aria-hidden="true">
-            <div className="mock-phone">
-              <div className="mock-top">
-                <span className="brand-mark brand-mark-sm">L</span>
-                <span>Good morning, Aarav</span>
+          {/* A picture of the student app's home screen, not live data. */}
+          <div className="lp-phone" aria-hidden="true">
+            <div className="lp-phone-bar">
+              <span className="brand-mark brand-mark-sm">L</span>
+              <strong>FirstGear</strong>
+              <span className="lp-phone-avatar">AK</span>
+            </div>
+            <div className="lp-phone-body">
+              <p className="lp-phone-hello">Good morning, Aarav</p>
+              <div className="lp-phone-card lp-phone-next">
+                <span className="lp-phone-date"><small>Dec</small><b>28</b></span>
+                <div>
+                  <span className="lp-phone-label">Next lesson</span>
+                  <strong>Tomorrow, 7:00 am</strong>
+                  <span>with Rahul · Car 3</span>
+                </div>
               </div>
-              <div className="mock-card mock-next">
-                <span className="mock-label">Next lesson</span>
-                <strong>Tomorrow, 7:00 am</strong>
-                <span>with Rahul · Car 3</span>
+              <div className="lp-phone-card">
+                <span className="lp-phone-label">Course · 11 of 20 lessons</span>
+                <span className="lp-phone-track"><i style={{ width: '55%' }} /><b style={{ width: '15%' }} /></span>
               </div>
-              <div className="mock-card">
-                <span className="mock-label">Course</span>
-                <div className="mock-bar"><i style={{ width: '55%' }} /><b style={{ width: '15%' }} /></div>
-                <span>11 of 20 lessons · 3 booked</span>
+              <div className="lp-phone-card">
+                <span className="lp-phone-label">Skill passport</span>
+                <PreviewSkill name="Clutch control" rating={4} />
+                <PreviewSkill name="Hill start" rating={2} />
+                <PreviewSkill name="Parking" rating={3} />
               </div>
-              <div className="mock-card">
-                <span className="mock-label">Skills</span>
-                <MockSkill name="Clutch control" rating={4} />
-                <MockSkill name="Hill start" rating={2} />
-                <MockSkill name="Parking" rating={3} />
-              </div>
-              <div className="mock-card mock-score">
-                <Icon name="quiz" size={18} />
+              <div className="lp-phone-card lp-phone-row">
                 <span>LL practice test</span>
                 <strong>13 / 15</strong>
               </div>
             </div>
-            <div className="hero-float hero-float-a">
-              <Icon name="checkCircle" size={18} /> Lesson booked
-            </div>
-            <div className="hero-float hero-float-b">
-              <Icon name="star" size={18} /> Hill start: 3/4
-            </div>
           </div>
         </div>
-        <div className="hero-road" aria-hidden="true" />
       </section>
 
-      <section className="strip" aria-label="Highlights">
-        <div className="strip-inner">
-          <div><strong>6 AM – 8 PM</strong><span>lesson hours</span></div>
+      <section className="lp-facts" aria-label="Highlights">
+        <div className="lp-container lp-facts-row">
+          <div><strong>6 AM – 8 PM</strong><span>lesson hours, all week</span></div>
           <div><strong>Dual-control</strong><span>cars for beginners</span></div>
           <div><strong>No double booking</strong><span>your slot is yours</span></div>
           <div><strong>English · मराठी · हिंदी</strong><span>SMS reminders</span></div>
         </div>
       </section>
 
-      <section className="site-section" id="features" aria-labelledby="features-title">
-        <div className="site-section-inner">
-          <header className="section-head">
-            <p className="eyebrow">The student app</p>
-            <h2 id="features-title">Everything you need, on your phone</h2>
+      <section className="lp-section" id="features" aria-labelledby="features-title">
+        <div className="lp-container lp-split">
+          <header className="lp-head">
+            <h2 id="features-title">What the student app does</h2>
             <p>Once you enrol, sign in to book lessons, follow your progress and prepare for your tests.</p>
+            <Link to="/login?activate=1" className="link-action">Activate your account <Icon name="arrowRight" size={16} /></Link>
           </header>
-          <div className="feature-grid">
+          <ul className="lp-features">
             {FEATURES.map((f) => (
-              <article key={f.title} className="feature">
-                <span className="feature-icon"><Icon name={f.icon} size={22} /></span>
-                <h3>{f.title}</h3>
-                <p>{f.text}</p>
-              </article>
+              <li key={f.title}>
+                <Icon name={f.icon} size={22} />
+                <div>
+                  <h3>{f.title}</h3>
+                  <p>{f.text}</p>
+                </div>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
       </section>
 
-      <section className="site-section site-section-tint" id="courses" aria-labelledby="courses-title">
-        <div className="site-section-inner">
-          <header className="section-head">
-            <p className="eyebrow">Courses</p>
-            <h2 id="courses-title">Pick the course that fits you</h2>
-            <p>Ask the front desk for current fees. GST invoices for every payment, and you can pay in parts.</p>
+      <section className="lp-section lp-warm" id="courses" aria-labelledby="courses-title">
+        <div className="lp-container">
+          <header className="lp-head lp-head-row">
+            <h2 id="courses-title">Courses</h2>
+            <p>Ask the front desk for current fees. Every payment gets a GST invoice, and you can pay in parts.</p>
           </header>
-          <div className="course-grid">
+          <div className="lp-courses">
             {COURSES.map((c) => (
-              <article key={c.name} className={`course-card${c.popular ? ' is-popular' : ''}`}>
-                {c.popular && <span className="course-flag">Most chosen</span>}
-                <span className="feature-icon"><Icon name={c.icon} size={22} /></span>
+              <article key={c.name} className={`lp-course${c.popular ? ' is-popular' : ''}`}>
+                <div className="lp-course-top">
+                  <Icon name={c.icon} size={24} />
+                  {c.popular && <span className="badge badge-info">Most chosen</span>}
+                </div>
                 <h3>{c.name}</h3>
                 <p>{c.text}</p>
                 <ul>
@@ -225,16 +237,15 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <section className="site-section" id="journey" aria-labelledby="journey-title">
-        <div className="site-section-inner">
-          <header className="section-head">
-            <p className="eyebrow">How it works</p>
+      <section className="lp-section" id="journey" aria-labelledby="journey-title">
+        <div className="lp-container">
+          <header className="lp-head lp-head-row">
             <h2 id="journey-title">From the first call to your licence</h2>
           </header>
-          <ol className="journey">
+          <ol className="lp-steps">
             {JOURNEY.map((s, i) => (
               <li key={s.title}>
-                <span className="journey-num">{i + 1}</span>
+                <span className="lp-step-num">{i + 1}</span>
                 <h3>{s.title}</h3>
                 <p>{s.text}</p>
               </li>
@@ -243,13 +254,13 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <section className="site-section site-section-tint" id="faq" aria-labelledby="faq-title">
-        <div className="site-section-inner faq-wrap">
-          <header className="section-head">
-            <p className="eyebrow">FAQ</p>
+      <section className="lp-section lp-warm" id="faq" aria-labelledby="faq-title">
+        <div className="lp-container lp-split">
+          <header className="lp-head">
             <h2 id="faq-title">Questions learners ask us</h2>
+            <p>Anything else? Ask at the front desk, or on WhatsApp after your first call.</p>
           </header>
-          <div className="faq">
+          <div className="lp-faq">
             {FAQ.map((f) => (
               <details key={f.q}>
                 <summary>
@@ -263,15 +274,15 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <section className="cta-band" aria-labelledby="cta-title">
-        <div className="cta-inner">
+      <section className="lp-band" aria-labelledby="cta-title">
+        <div className="lp-container lp-band-row">
           <div>
             <h2 id="cta-title">Already enrolled?</h2>
             <p>Activate your student account in a minute with your mobile number and date of birth.</p>
           </div>
           <div className="row">
-            <Link to="/login?activate=1" className="btn btn-lg cta-primary">Activate account</Link>
-            <Link to="/login" className="btn btn-lg cta-secondary">Student login</Link>
+            <Link to="/login?activate=1" className="btn btn-lg lp-band-primary">Activate account</Link>
+            <Link to="/login" className="btn btn-lg lp-band-secondary">Student login</Link>
           </div>
         </div>
       </section>
@@ -279,13 +290,13 @@ export default function LandingPage() {
   );
 }
 
-function MockSkill({ name, rating }) {
+function PreviewSkill({ name, rating }) {
   return (
-    <div className="mock-skill">
+    <span className="lp-phone-skill">
       <span>{name}</span>
-      <span className="mock-meter">
-        {[1, 2, 3, 4].map((n) => <i key={n} className={rating >= n ? 'on' : ''} />)}
+      <span className="lp-phone-meter">
+        {[1, 2, 3, 4].map((n) => <i key={n} className={rating >= n ? 'on' : undefined} />)}
       </span>
-    </div>
+    </span>
   );
 }

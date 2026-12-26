@@ -1,15 +1,17 @@
-import { lazy } from 'react';
+import { useMemo } from 'react';
 import { NavLink } from 'react-router-dom';
 import Icon from '../../icons.jsx';
-import { PortalRoutes, usePortalNav } from '../routing.jsx';
+import { lazyPage } from '../../ui.jsx';
+import { PortalRoutes, useIdlePrefetch, usePortalNav } from '../routing.jsx';
 import { Brand, UserMenu } from '../shared.jsx';
 import StudentHome from './StudentHome.jsx';
 import './student.css';
 
-const FeesPage = lazy(() => import('./FeesPage.jsx'));
-const InvoicePage = lazy(() => import('../../modules/enrolment/InvoicePage.jsx'));
+const FeesPage = lazyPage(() => import('./FeesPage.jsx'));
+const InvoicePage = lazyPage(() => import('../../modules/enrolment/InvoicePage.jsx'));
 
-// The learner's own app: bright, phone-first, only what a learner needs.
+// The learner's own app, like Odoo's customer portal: a plain white header,
+// phone-first pages, only what a learner needs.
 const NAV = [
   {
     items: [
@@ -17,7 +19,7 @@ const NAV = [
       { to: '/book', label: 'Book a lesson', short: 'Book', icon: 'calendarPlus' },
       { to: '/progress', label: 'My progress', short: 'Progress', icon: 'trend' },
       { to: '/practice', label: 'Practice test', short: 'Practice', icon: 'quiz' },
-      { to: '/fees', label: 'Fees', icon: 'wallet' },
+      { to: '/fees', label: 'Fees', icon: 'wallet', preload: FeesPage.preload },
     ],
   },
 ];
@@ -29,9 +31,13 @@ const STUDENT_ROUTES = [
   { path: '/invoices/:id', element: <InvoicePage /> },
 ];
 
+// Created once: the routes are only rebuilt when the role's pages change.
+const HOME = <StudentHome />;
+
 export default function StudentPortal() {
   const { sections, extraSections } = usePortalNav(NAV);
-  const items = sections.flatMap((s) => s.items);
+  const main = useMemo(() => sections.flatMap((s) => s.items), [sections]);
+  useIdlePrefetch(main);
 
   return (
     <div className="sp theme-student">
@@ -40,8 +46,8 @@ export default function StudentPortal() {
         <div className="sp-header-inner">
           <Brand tag="Student" />
           <nav className="sp-nav" aria-label="Main">
-            {items.map((item) => (
-              <NavLink key={item.to} to={item.to} end={item.end}>
+            {main.map((item) => (
+              <NavLink key={item.to} to={item.to} end={item.end} onPointerEnter={item.preload} onFocus={item.preload}>
                 <Icon name={item.icon} size={18} />
                 {item.label}
               </NavLink>
@@ -52,7 +58,7 @@ export default function StudentPortal() {
       </header>
 
       <main id="main" className="sp-main">
-        <PortalRoutes home={<StudentHome />} extraRoutes={STUDENT_ROUTES} />
+        <PortalRoutes home={HOME} extraRoutes={STUDENT_ROUTES} />
       </main>
 
       <footer className="sp-footer no-print">
@@ -60,9 +66,9 @@ export default function StudentPortal() {
         <span>Questions about lessons or fees? Ask at the front desk.</span>
       </footer>
 
-      <nav className="tabbar no-print" aria-label="Main" style={{ '--tabs': Math.min(items.length, 5) }}>
-        {items.slice(0, 5).map((item) => (
-          <NavLink key={item.to} to={item.to} end={item.end}>
+      <nav className="tabbar no-print" aria-label="Main" style={{ '--tabs': Math.min(main.length, 5) }}>
+        {main.slice(0, 5).map((item) => (
+          <NavLink key={item.to} to={item.to} end={item.end} onTouchStart={item.preload}>
             <Icon name={item.icon} size={22} />
             {item.short ?? item.label}
           </NavLink>

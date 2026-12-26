@@ -1,68 +1,72 @@
+import { memo, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { date, dateTime, label, longDate, rupees, time, todayIST } from '../../format.js';
 import Icon from '../../icons.jsx';
 import { Badge, Card, Empty, ErrorBox, Spinner, Stat, useAsync } from '../../ui.jsx';
-import { firstName, greeting, useNow } from '../shared.jsx';
+import { Avatar, firstName, greeting, useNow } from '../shared.jsx';
 
 // The console's start page: today's lessons, this month's numbers (owner),
 // and everything that needs someone's attention, each linking to its page.
 // A widget only asks the API for data the role may read, so the front desk
 // gets the same page without the owner's figures and nothing is refused.
+// Answers are remembered (useAsync's key), so coming back here from another
+// page shows them at once while fresh ones load.
 export default function ConsoleHome() {
   const { user, hasPermission, hasAnyPermission } = useAuth();
-  const now = useNow();
   const today = todayIST();
   const isOwner = user.role === 'OWNER';
 
-  const can = {
-    kpis: hasPermission('dashboard:view'),
-    timetable: hasAnyPermission(['scheduling:manage', 'fleet:read']),
-    enquiries: hasPermission('enrolment:write'),
-    licence: hasPermission('licence:read'),
-    fleet: hasPermission('fleet:read'),
-    dues: hasPermission('billing:read'),
-    messages: hasPermission('messages:manage'),
-    fines: hasPermission('fines:manage'),
-    book: hasPermission('scheduling:book'),
-    search: hasPermission('enrolment:read'),
-  };
-  const kpis = useAllowed(can.kpis, (signal) => api.get('/dashboard', { period: 'month' }, { signal }));
-  const board = useAllowed(can.timetable, (signal) => api.get('/timetable', { date: today }, { signal }), [today]);
-  const enquiries = useAllowed(can.enquiries, (signal) => api.get('/enquiries', { overdue: true }, { signal }));
-  const licence = useAllowed(can.licence, (signal) => api.get('/licence/board', undefined, { signal }));
-  const fleet = useAllowed(can.fleet, (signal) => api.get('/fleet/vehicles', undefined, { signal }));
-  const dues = useAllowed(can.dues, (signal) => api.get('/dues', undefined, { signal }));
-  const messages = useAllowed(can.messages, (signal) => api.get('/messages', { status: 'QUEUED' }, { signal }));
-  const fines = useAllowed(can.fines, (signal) => api.get('/fines', undefined, { signal }));
+  // Kept as one object per role, so the memoised widgets below are not
+  // re-rendered each time another widget's data arrives.
+  const can = useMemo(
+    () => ({
+      kpis: hasPermission('dashboard:view'),
+      timetable: hasAnyPermission(['scheduling:manage', 'fleet:read']),
+      enquiries: hasPermission('enrolment:write'),
+      licence: hasPermission('licence:read'),
+      fleet: hasPermission('fleet:read'),
+      dues: hasPermission('billing:read'),
+      messages: hasPermission('messages:manage'),
+      fines: hasPermission('fines:manage'),
+      book: hasPermission('scheduling:book'),
+      search: hasPermission('enrolment:read'),
+    }),
+    [hasPermission, hasAnyPermission]
+  );
+  const kpis = useAllowed(can.kpis, 'home:kpis', (signal) => api.get('/dashboard', { period: 'month' }, { signal }));
+  const board = useAllowed(can.timetable, `home:board:${today}`, (signal) => api.get('/timetable', { date: today }, { signal }), [today]);
+  const enquiries = useAllowed(can.enquiries, 'home:enquiries', (signal) => api.get('/enquiries', { overdue: true }, { signal }));
+  const licence = useAllowed(can.licence, 'home:licence', (signal) => api.get('/licence/board', undefined, { signal }));
+  const fleet = useAllowed(can.fleet, 'home:fleet', (signal) => api.get('/fleet/vehicles', undefined, { signal }));
+  const dues = useAllowed(can.dues, 'home:dues', (signal) => api.get('/dues', undefined, { signal }));
+  const messages = useAllowed(can.messages, 'home:messages', (signal) => api.get('/messages', { status: 'QUEUED' }, { signal }));
+  const fines = useAllowed(can.fines, 'home:fines', (signal) => api.get('/fines', undefined, { signal }));
 
   return (
     <div className="page ch">
-      <section className="ch-hero">
-        <div>
+      <header className="page-head ch-head">
+        <div className="page-title">
           <p className="ch-date">{longDate(today)}</p>
           <h1>{greeting()}, {firstName(user.fullName)}</h1>
           <p className="muted">
             {isOwner ? 'How FirstGear is doing today, and what needs your attention.' : 'What the front desk needs to handle today.'}
           </p>
         </div>
-        <div className="row">
+        <div className="row page-actions">
           {can.enquiries && <Link className="btn btn-primary" to="/enquiries"><Icon name="plus" size={18} /> New enquiry</Link>}
-          {can.book && <Link className="btn btn-ghost" to="/book"><Icon name="calendarPlus" size={18} /> Book a lesson</Link>}
-          {can.search && <Link className="btn btn-ghost" to="/learners"><Icon name="search" size={18} /> Find a learner</Link>}
+          {can.book && <Link className="btn btn-secondary" to="/book"><Icon name="calendarPlus" size={18} /> Book a lesson</Link>}
+          {can.search && <Link className="btn btn-secondary" to="/learners"><Icon name="search" size={18} /> Find a learner</Link>}
         </div>
-      </section>
+      </header>
 
-      {can.timetable && <TodayStrip state={board} now={now} />}
+      {can.timetable && <TodayStrip state={board} />}
       {can.kpis && <MonthKpis state={kpis} />}
 
       <div className="ch-grid">
-        <Attention
-          sources={{ licence, enquiries, fleet, messages, fines }}
-          can={can}
-        />
-        {can.timetable && <ComingUp state={board} now={now} />}
+        <Attention licence={licence} enquiries={enquiries} fleet={fleet} messages={messages} fines={fines} can={can} />
+        {can.timetable && <ComingUp state={board} />}
         {can.enquiries && <OverdueFollowUps state={enquiries} />}
         {can.dues && <TopDues state={dues} />}
       </div>
@@ -71,11 +75,13 @@ export default function ConsoleHome() {
 }
 
 // useAsync that skips the request (data stays null) when the role may not read it.
-function useAllowed(allowed, fn, deps = []) {
-  return useAsync((signal) => (allowed ? fn(signal) : Promise.resolve(null)), [allowed, ...deps]);
+function useAllowed(allowed, key, fn, deps = []) {
+  return useAsync((signal) => (allowed ? fn(signal) : Promise.resolve(null)), [allowed, ...deps], { key: allowed ? key : null });
 }
 
-function TodayStrip({ state, now }) {
+// Reads the clock itself, so the minute tick re-renders this strip only.
+function TodayStrip({ state }) {
+  const now = useNow();
   if (state.error) return <ErrorBox error={state.error} />;
   const b = state.data;
   const lessons = b?.lessons ?? [];
@@ -90,22 +96,24 @@ function TodayStrip({ state, now }) {
     { icon: 'alert', label: 'Sick / garage holds', value: b?.blocks.length ?? 0 },
   ];
   return (
-    <section className="ch-today" aria-label="Today">
-      <div className="ch-today-head">
+    <section className="card ch-today" aria-label="Today">
+      <div className="card-head">
         <h2>Today on the road</h2>
         {b?.daylight && (
-          <span className="muted small">
+          <span className="ch-daylight">
             <Icon name="sunrise" size={16} /> {time(b.daylight.sunrise)} · <Icon name="sunset" size={16} /> {time(b.daylight.sunset)}
           </span>
         )}
-        <Link className="ch-link" to="/timetable">Open timetable <Icon name="arrowRight" size={16} /></Link>
+        <Link className="link-action" to="/timetable">Open timetable <Icon name="arrowRight" size={16} /></Link>
       </div>
-      <div className="ch-today-stats">
+      <div className="smart-stats">
         {stats.map((s) => (
-          <div key={s.label} className="ch-tile">
+          <div key={s.label} className="smart-stat">
             <Icon name={s.icon} size={20} />
-            <strong>{b ? s.value : '…'}</strong>
-            <span>{s.label}</span>
+            <div>
+              <strong>{b ? s.value : '…'}</strong>
+              <span>{s.label}</span>
+            </div>
           </div>
         ))}
       </div>
@@ -113,12 +121,12 @@ function TodayStrip({ state, now }) {
   );
 }
 
-function MonthKpis({ state }) {
+const MonthKpis = memo(function MonthKpis({ state }) {
   return (
     <section className="ch-kpis" aria-label="This month">
       <div className="ch-section-head">
         <h2>This month</h2>
-        <Link className="ch-link" to="/dashboard">Business dashboard <Icon name="arrowRight" size={16} /></Link>
+        <Link className="link-action" to="/dashboard">Business dashboard <Icon name="arrowRight" size={16} /></Link>
       </div>
       {state.error ? (
         <ErrorBox error={state.error} />
@@ -142,11 +150,12 @@ function MonthKpis({ state }) {
       )}
     </section>
   );
-}
+});
+
+const TONE_ORDER = { danger: 0, warn: 1, info: 2 };
 
 // One list of things to act on, gathered from the modules the role can see.
-function Attention({ sources, can }) {
-  const { licence, enquiries, fleet, messages, fines } = sources;
+const Attention = memo(function Attention({ licence, enquiries, fleet, messages, fines, can }) {
   const parts = [
     can.licence && licence,
     can.enquiries && enquiries,
@@ -189,8 +198,7 @@ function Attention({ sources, can }) {
 
   const loading = parts.some((s) => s.loading && !s.data && !s.error);
   const errors = parts.filter((s) => s.error);
-  const order = { danger: 0, warn: 1, info: 2 };
-  items.sort((a, b) => order[a.tone] - order[b.tone]);
+  items.sort((a, b) => TONE_ORDER[a.tone] - TONE_ORDER[b.tone]);
 
   return (
     <Card title="Needs attention" className="ch-attention" actions={items.length ? <Badge tone={items.some((i) => i.tone === 'danger') ? 'danger' : 'warn'}>{items.length}</Badge> : null}>
@@ -223,9 +231,11 @@ function Attention({ sources, can }) {
       )}
     </Card>
   );
-}
+});
 
-function ComingUp({ state, now }) {
+// Reads the clock itself: lessons drop off the list as they end.
+function ComingUp({ state }) {
+  const now = useNow();
   const b = state.data;
   const names = new Map((b?.instructors ?? []).map((i) => [i.id, i.name]));
   const next = (b?.lessons ?? [])
@@ -233,27 +243,28 @@ function ComingUp({ state, now }) {
     .sort((x, y) => Date.parse(x.starts_at) - Date.parse(y.starts_at))
     .slice(0, 7);
   return (
-    <Card title="Coming up today" actions={<Link className="ch-link" to="/timetable">Timetable <Icon name="arrowRight" size={16} /></Link>}>
+    <Card title="Coming up today" actions={<Link className="link-action" to="/timetable">Timetable <Icon name="arrowRight" size={16} /></Link>}>
       {state.error ? (
         <ErrorBox error={state.error} />
       ) : !b ? (
         <Spinner />
       ) : next.length ? (
         <ul className="ch-list">
-          {next.map((l) => (
-            <li key={l.id}>
-              <span className="ch-time">{time(l.starts_at)}</span>
-              <div>
-                <strong>{l.learner_name}</strong>
-                <span className="muted small">
-                  {names.get(l.instructor_id) ?? '—'} · {l.vehicle_code}{l.pickup ? ' · pick-up' : ''}
-                </span>
-              </div>
-              <Badge tone={Date.parse(l.starts_at) <= now ? 'success' : 'neutral'}>
-                {Date.parse(l.starts_at) <= now ? 'On the road' : label(l.kind)}
-              </Badge>
-            </li>
-          ))}
+          {next.map((l) => {
+            const started = Date.parse(l.starts_at) <= now;
+            return (
+              <li key={l.id}>
+                <span className="ch-time">{time(l.starts_at)}</span>
+                <div>
+                  <strong>{l.learner_name}</strong>
+                  <span className="muted small">
+                    {names.get(l.instructor_id) ?? '—'} · {l.vehicle_code}{l.pickup ? ' · pick-up' : ''}
+                  </span>
+                </div>
+                <Badge tone={started ? 'success' : 'neutral'}>{started ? 'On the road' : label(l.kind)}</Badge>
+              </li>
+            );
+          })}
         </ul>
       ) : (
         <Empty>No more lessons today.</Empty>
@@ -262,9 +273,9 @@ function ComingUp({ state, now }) {
   );
 }
 
-function OverdueFollowUps({ state }) {
+const OverdueFollowUps = memo(function OverdueFollowUps({ state }) {
   return (
-    <Card title="Overdue follow-ups" actions={<Link className="ch-link" to="/enquiries">Enquiries <Icon name="arrowRight" size={16} /></Link>}>
+    <Card title="Overdue follow-ups" actions={<Link className="link-action" to="/enquiries">Enquiries <Icon name="arrowRight" size={16} /></Link>}>
       {state.error ? (
         <ErrorBox error={state.error} />
       ) : !state.data ? (
@@ -273,7 +284,7 @@ function OverdueFollowUps({ state }) {
         <ul className="ch-list">
           {state.data.slice(0, 6).map((e) => (
             <li key={e.id}>
-              <span className="ch-avatar" aria-hidden="true">{e.full_name.charAt(0)}</span>
+              <Avatar name={e.full_name} />
               <div>
                 <strong>{e.full_name}</strong>
                 <span className="muted small">
@@ -291,15 +302,12 @@ function OverdueFollowUps({ state }) {
       )}
     </Card>
   );
-}
+});
 
-function TopDues({ state }) {
+const TopDues = memo(function TopDues({ state }) {
   const total = (state.data ?? []).reduce((s, d) => s + d.due_paise, 0);
   return (
-    <Card
-      title="Largest dues"
-      actions={<Link className="ch-link" to="/dues">All dues <Icon name="arrowRight" size={16} /></Link>}
-    >
+    <Card title="Largest dues" actions={<Link className="link-action" to="/dues">All dues <Icon name="arrowRight" size={16} /></Link>}>
       {state.error ? (
         <ErrorBox error={state.error} />
       ) : !state.data ? (
@@ -312,7 +320,7 @@ function TopDues({ state }) {
           <ul className="ch-list">
             {state.data.slice(0, 5).map((d) => (
               <li key={d.learner_id}>
-                <span className="ch-avatar" aria-hidden="true">{d.full_name.charAt(0)}</span>
+                <Avatar name={d.full_name} />
                 <div>
                   <strong>{d.full_name}</strong>
                   <span className="muted small">since {date(d.oldest_invoice)}</span>
@@ -327,4 +335,4 @@ function TopDues({ state }) {
       )}
     </Card>
   );
-}
+});

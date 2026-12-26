@@ -1,11 +1,11 @@
-import { lazy } from 'react';
+import { lazyPage } from '../../ui.jsx';
 
 // Pages load on first visit (code splitting), not with the app shell.
-const DashboardPage = lazy(() => import('./DashboardPage.jsx'));
-const FinesPage = lazy(() => import('./FinesPage.jsx'));
-const FleetPage = lazy(() => import('./FleetPage.jsx'));
-const MessagesPage = lazy(() => import('./MessagesPage.jsx'));
-const SharedDashboardPage = lazy(() => import('./SharedDashboardPage.jsx'));
+const DashboardPage = lazyPage(() => import('./DashboardPage.jsx'));
+const FinesPage = lazyPage(() => import('./FinesPage.jsx'));
+const FleetPage = lazyPage(() => import('./FleetPage.jsx'));
+const MessagesPage = lazyPage(() => import('./MessagesPage.jsx'));
+const SharedDashboardPage = lazyPage(() => import('./SharedDashboardPage.jsx'));
 
 export default {
   id: 'fleet',

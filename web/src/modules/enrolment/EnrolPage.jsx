@@ -10,8 +10,8 @@ import SignaturePad from './SignaturePad.jsx';
 export default function EnrolPage() {
   const { enquiryId } = useParams();
   const navigate = useNavigate();
-  const enquiries = useAsync(() => api.get('/enquiries'), []);
-  const courses = useAsync(() => api.get('/courses'), []);
+  const enquiries = useAsync((signal) => api.get('/enquiries', undefined, { signal }), []);
+  const courses = useAsync((signal) => api.get('/courses', undefined, { signal }), []);
   const [form, setForm] = useState({
     courseCode: 'CAR_LIC', dob: '', gender: 'M', address: '', wantsWomanInstructor: false, parentCanView: false,
     consentAccepted: false, dlNumber: '', guardian: { fullName: '', phone: '', relation: 'FATHER' },
@@ -29,9 +29,18 @@ export default function EnrolPage() {
     if (enquiry) setForm((f) => ({ ...f, wantsWomanInstructor: enquiry.wants_woman_instructor, courseCode: enquiry.vehicle_wanted === 'SCOOTER' ? 'TW' : f.courseCode }));
   }, [enquiry?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Asks again for each new date of birth and cancels the previous question,
+  // so an older answer can never replace a newer one.
   useEffect(() => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(form.dob)) return setEligibility(null);
-    api.get('/eligibility', { dob: form.dob }).then(setEligibility, () => setEligibility(null));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(form.dob)) {
+      setEligibility(null);
+      return undefined;
+    }
+    const controller = new AbortController();
+    api.get('/eligibility', { dob: form.dob }, { signal: controller.signal }).then(setEligibility, () => {
+      if (!controller.signal.aborted) setEligibility(null);
+    });
+    return () => controller.abort();
   }, [form.dob]);
 
   const submit = useSubmit(async () => {
