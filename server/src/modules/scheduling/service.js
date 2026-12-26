@@ -17,14 +17,39 @@ function haversineKm(lat1, lng1, lat2, lng2) {
   return 6371 * 2 * Math.asin(Math.sqrt(a));
 }
 
-// Drive time from the school to the learner's pick-up point. Roads are about
-// 1.4x the straight line; city speed comes from settings. (Next step: OSRM.)
-export async function pickupTravelMinutes(lat, lng) {
-  if (lat == null || lng == null) return 15;
-  const school = await getSchool();
+function clampTravelMinutes(rawMinutes) {
+  return Math.min(60, Math.max(10, Math.ceil(rawMinutes / 5) * 5));
+}
+
+// Road travel time via OSRM, falling back to Haversine (1.4x road factor)
+// when offline or if the routing service times out.
+export async function roadTravelMinutes(fromLat, fromLng, toLat, toLng) {
+  if (fromLat == null || fromLng == null || toLat == null || toLng == null) return 15;
+  try {
+    const url =
+      `https://router.project-osrm.org/route/v1/driving/` +
+      `${fromLng},${fromLat};${toLng},${toLat}?overview=false`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
+    if (res.ok) {
+      const data = await res.json();
+      const durationSec = data?.routes?.[0]?.duration;
+      if (typeof durationSec === 'number' && durationSec > 0) {
+        return clampTravelMinutes(durationSec / 60);
+      }
+    }
+  } catch {
+    // Offline or OSRM unavailable: fall back to Haversine estimate below.
+  }
   const speed = Number(await getSetting('pickup_speed_kmh', 18));
-  const minutes = ((haversineKm(school.lat, school.lng, lat, lng) * 1.4) / speed) * 60;
-  return Math.min(60, Math.max(10, Math.ceil(minutes / 5) * 5));
+  const minutes = ((haversineKm(fromLat, fromLng, toLat, toLng) * 1.4) / speed) * 60;
+  return clampTravelMinutes(minutes);
+}
+
+// Drive time from `origin` (defaults to the school) to the learner's pick-up point.
+export async function pickupTravelMinutes(lat, lng, origin = null) {
+  if (lat == null || lng == null) return 15;
+  const from = origin?.lat != null && origin?.lng != null ? origin : await getSchool();
+  return roadTravelMinutes(from.lat, from.lng, lat, lng);
 }
 
 async function resourceId(db, kind, refId) {
