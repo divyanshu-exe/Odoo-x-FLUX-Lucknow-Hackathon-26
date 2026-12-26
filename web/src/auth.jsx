@@ -18,6 +18,13 @@ export const ROLE_TONE = {
   LEARNER: 'neutral',
 };
 
+export const ROLE_HOME = {
+  OWNER: '/dashboard',
+  STAFF: '/enquiries',
+  INSTRUCTOR: '/instructor',
+  LEARNER: '/progress',
+};
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(() => Boolean(getAuthToken()));
@@ -52,11 +59,26 @@ export function AuthProvider({ children }) {
     return () => window.removeEventListener('firstgear:unauthorized', onUnauthorized);
   }, [refreshUser]);
 
-  async function login(identifier, password) {
-    const res = await api.post('/auth/login', { identifier, password });
+  async function login(identifier, password, expectedRole) {
+    const res = await api.post('/auth/login', {
+      identifier,
+      password,
+      ...(expectedRole ? { expectedRole } : {}),
+    });
     setAuthToken(res.token);
     setUser(res.user);
     return res.user;
+  }
+
+  async function activateLearner(payload) {
+    const res = await api.post('/auth/activate-learner', payload);
+    setAuthToken(res.token);
+    setUser(res.user);
+    return res.user;
+  }
+
+  async function changePassword(currentPassword, newPassword) {
+    return api.post('/auth/change-password', { currentPassword, newPassword });
   }
 
   async function logout() {
@@ -80,7 +102,9 @@ export function AuthProvider({ children }) {
   );
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, refreshUser, hasPermission, hasAnyPermission }}>
+    <AuthContext.Provider
+      value={{ user, loading, login, activateLearner, changePassword, logout, refreshUser, hasPermission, hasAnyPermission }}
+    >
       {children}
     </AuthContext.Provider>
   );

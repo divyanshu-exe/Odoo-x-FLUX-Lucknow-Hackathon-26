@@ -1,4 +1,5 @@
 import AccessPage from './AccessPage.jsx';
+import AccountPage from './AccountPage.jsx';
 
 export default {
   id: 'rbac',
@@ -6,5 +7,6 @@ export default {
   title: 'Administration',
   routes: [
     { path: '/access', label: 'Users & Access', element: <AccessPage />, permissions: ['rbac:manage'] },
+    { path: '/account', label: 'My account', element: <AccountPage />, nav: false },
   ],
 };

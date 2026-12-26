@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { NavLink, Route, Routes, matchPath, useLocation } from 'react-router-dom';
-import { ROLE_LABEL, ROLE_TONE, RequirePermission, useAuth } from './auth.jsx';
+import { NavLink, Navigate, Route, Routes, matchPath, useLocation } from 'react-router-dom';
+import { ROLE_HOME, ROLE_LABEL, ROLE_TONE, RequirePermission, useAuth } from './auth.jsx';
 import Home from './Home.jsx';
 import LoginPage from './modules/rbac/LoginPage.jsx';
 import { modules, routes } from './modules/registry.js';
@@ -53,7 +53,9 @@ export default function App() {
         <div className="topbar-right">
           <span className="topbar-pill">Pune Driving School · IST</span>
           <div className="topbar-user">
-            <span className="small">{user.fullName}</span>
+            <NavLink to="/account" className="topbar-account-link small">
+              {user.fullName}
+            </NavLink>
             <Badge tone={ROLE_TONE[user.role] ?? 'neutral'}>{ROLE_LABEL[user.role] ?? user.role}</Badge>
             <Button variant="ghost" small className="topbar-logout" onClick={logout}>
               Sign out
@@ -80,6 +82,7 @@ export default function App() {
         <main className="content">
           <Routes>
             <Route path="/" element={<Home />} />
+            <Route path="/login" element={<Navigate to={ROLE_HOME[user.role] ?? '/'} replace />} />
             {routes
               .filter((r) => !r.public)
               .map((r) => (
