@@ -52,6 +52,30 @@ export async function pickupTravelMinutes(lat, lng, origin = null) {
   return roadTravelMinutes(from.lat, from.lng, lat, lng);
 }
 
+// If the instructor finished a pick-up lesson within 90 minutes before this
+// slot, start the next pick-up drive from that learner's location.
+async function previousDropoffOrigin(db, instructorId, startsAt) {
+  const { rows } = await db.query(
+    `SELECT l.pickup, p.pickup_lat, p.pickup_lng
+     FROM lesson l
+     JOIN learner ln ON ln.id = l.learner_id
+     JOIN person p ON p.id = ln.person_id
+     WHERE l.instructor_id = $1
+       AND l.status IN ('BOOKED', 'DONE')
+       AND l.ends_at <= $2
+       AND l.ends_at >= ($2::timestamptz - INTERVAL '90 minutes')
+       AND (l.ends_at AT TIME ZONE 'Asia/Kolkata')::date = ($2::timestamptz AT TIME ZONE 'Asia/Kolkata')::date
+     ORDER BY l.ends_at DESC
+     LIMIT 1`,
+    [instructorId, startsAt]
+  );
+  const prev = rows[0];
+  if (prev?.pickup && prev.pickup_lat != null && prev.pickup_lng != null) {
+    return { lat: Number(prev.pickup_lat), lng: Number(prev.pickup_lng) };
+  }
+  return null;
+}
+
 async function resourceId(db, kind, refId) {
   const { rows } = await db.query('SELECT id FROM resource WHERE kind = $1 AND ref_id = $2', [kind, refId]);
   if (!rows.length) throw notFound(kind.toLowerCase());
@@ -236,8 +260,11 @@ export async function bookLesson(input, client = null) {
     }
 
     const endsAt = new Date(startsAt.getTime() + plan.minutes * 60_000);
-    const travel = input.pickup ? await pickupTravelMinutes(ctx.pickup_lat, ctx.pickup_lng) : 0;
-    const from = new Date(startsAt.getTime() - travel * 60_000);
+    const initialOrigin = input.pickup && input.instructorId
+      ? await previousDropoffOrigin(db, input.instructorId, startsAt)
+      : null;
+    let travel = input.pickup ? await pickupTravelMinutes(ctx.pickup_lat, ctx.pickup_lng, initialOrigin) : 0;
+    let from = new Date(startsAt.getTime() - travel * 60_000);
 
     // Beginners do not drive in the dark (sunrise/sunset from Open-Meteo).
     if (!input.allowDark && (await isBeginner(ctx, plan.kind))) {
@@ -258,6 +285,18 @@ export async function bookLesson(input, client = null) {
           prefer: ctx.preferred_instructor_id ?? usual.instructor_id,
         });
     if (!instructor) throw conflict(womanOnly ? 'No woman instructor is free at that time.' : 'No instructor is free at that time.');
+
+    if (input.pickup && !input.instructorId) {
+      const dropoffOrigin = await previousDropoffOrigin(db, instructor.id, startsAt);
+      if (dropoffOrigin) {
+        const nextTravel = await pickupTravelMinutes(ctx.pickup_lat, ctx.pickup_lng, dropoffOrigin);
+        if (nextTravel !== travel) {
+          travel = nextTravel;
+          from = new Date(startsAt.getTime() - travel * 60_000);
+          await checkInstructor(db, instructor.id, plan.vehicleKind, womanOnly, from, endsAt);
+        }
+      }
+    }
 
     const vehicle = input.vehicleId
       ? await checkVehicle(db, input.vehicleId, plan.vehicleKind)
