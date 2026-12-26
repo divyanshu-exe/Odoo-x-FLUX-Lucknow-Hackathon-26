@@ -24,6 +24,12 @@ router.get('/scheduling/instructors', async (req, res) => {
   res.json(await svc.listInstructors());
 });
 
+router.patch('/scheduling/learners/:id/preferred-instructor', async (req, res) => {
+  const learnerId = id.parse(req.params.id);
+  const { instructorId } = z.object({ instructorId: id.nullable() }).parse(req.body);
+  res.json(await svc.setPreferredInstructor(learnerId, instructorId));
+});
+
 router.get('/availability', async (req, res) => {
   const input = z
     .object({
@@ -31,6 +37,7 @@ router.get('/availability', async (req, res) => {
       date: isoDate,
       pickup: queryBool.default(false),
       vehicleKind: z.enum(['CAR', 'SCOOTER']).optional(),
+      instructorId: id.optional(),
     })
     .parse(req.query);
   res.json(await svc.availability(input));
