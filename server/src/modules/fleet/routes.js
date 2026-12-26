@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { HttpError, registerConstraintMessages } from '../../errors.js';
 import { signToken, verifyToken } from '../../tokens.js';
 import { id, isoDate, isoDateTime, paise, z } from '../../validate.js';
+import { requirePermission } from '../rbac/middleware.js';
 import { dashboard } from './dashboard.js';
 import * as fines from './fines.js';
 import * as fleet from './fleet.js';
@@ -18,11 +19,11 @@ const vehicleId = (req) => id.parse(req.params.id);
 
 // ---------------------------------------------------------------- fleet
 
-router.get('/fleet/vehicles', async (req, res) => res.json(await fleet.overview()));
-router.get('/fleet/incidents', async (req, res) => res.json(await fleet.listIncidents()));
-router.get('/fleet/trips/open', async (req, res) => res.json(await fleet.openTrips()));
+router.get('/fleet/vehicles', requirePermission('fleet:read'), async (req, res) => res.json(await fleet.overview()));
+router.get('/fleet/incidents', requirePermission('fleet:read'), async (req, res) => res.json(await fleet.listIncidents()));
+router.get('/fleet/trips/open', requirePermission('fleet:read'), async (req, res) => res.json(await fleet.openTrips()));
 
-router.post('/fleet/vehicles/:id/daily-check', async (req, res) => {
+router.post('/fleet/vehicles/:id/daily-check', requirePermission('fleet:check'), async (req, res) => {
   const input = z
     .object({
       instructorId: id.optional(),
@@ -34,10 +35,13 @@ router.post('/fleet/vehicles/:id/daily-check', async (req, res) => {
       includeTomorrow: z.boolean().default(false),
     })
     .parse(req.body);
+  if (req.user.role === 'INSTRUCTOR' && req.user.instructorId) {
+    input.instructorId = req.user.instructorId;
+  }
   res.status(201).json(await fleet.dailyCheck(vehicleId(req), input));
 });
 
-router.post('/fleet/vehicles/:id/incidents', async (req, res) => {
+router.post('/fleet/vehicles/:id/incidents', requirePermission('fleet:check'), async (req, res) => {
   const input = z
     .object({
       kind: z.enum(['WONT_START', 'BREAKDOWN', 'ACCIDENT', 'DAMAGE']),
@@ -48,18 +52,18 @@ router.post('/fleet/vehicles/:id/incidents', async (req, res) => {
   res.status(201).json(await fleet.reportIncident(vehicleId(req), input));
 });
 
-router.post('/fleet/incidents/:id/resolve', async (req, res) => {
+router.post('/fleet/incidents/:id/resolve', requirePermission('fleet:manage'), async (req, res) => {
   const { costPaise } = z.object({ costPaise: z.coerce.number().int().min(0).max(50_000_000).default(0) }).parse(req.body ?? {});
   res.json(await fleet.resolveIncident(id.parse(req.params.id), { costPaise }));
 });
 
-router.put('/fleet/vehicles/:id/documents/:kind', async (req, res) => {
+router.put('/fleet/vehicles/:id/documents/:kind', requirePermission('fleet:manage'), async (req, res) => {
   const kind = z.enum(['RC', 'INSURANCE', 'PUC', 'FITNESS', 'TAX']).parse(req.params.kind);
   const input = z.object({ number: z.string().trim().max(40).optional(), validTill: isoDate }).parse(req.body);
   res.json(await fleet.saveDocument(vehicleId(req), kind, input));
 });
 
-router.post('/fleet/vehicles/:id/fuel', async (req, res) => {
+router.post('/fleet/vehicles/:id/fuel', requirePermission('fleet:manage'), async (req, res) => {
   const input = z
     .object({
       litres: z.coerce.number().positive().max(80, 'More than a full tank?'),
@@ -70,7 +74,7 @@ router.post('/fleet/vehicles/:id/fuel', async (req, res) => {
   res.status(201).json(await fleet.addFuel(vehicleId(req), input));
 });
 
-router.post('/fleet/vehicles/:id/services', async (req, res) => {
+router.post('/fleet/vehicles/:id/services', requirePermission('fleet:manage'), async (req, res) => {
   const input = z
     .object({
       doneOn: isoDate,
@@ -84,27 +88,30 @@ router.post('/fleet/vehicles/:id/services', async (req, res) => {
   res.status(201).json(await fleet.addService(vehicleId(req), input));
 });
 
-router.post('/fleet/vehicles/:id/trips', async (req, res) => {
+router.post('/fleet/vehicles/:id/trips', requirePermission('fleet:check'), async (req, res) => {
   const input = z.object({ instructorId: id, purpose: z.enum(['GARAGE', 'FUEL', 'TEST_DAY', 'OTHER']) }).parse(req.body);
+  if (req.user.role === 'INSTRUCTOR' && req.user.instructorId) {
+    input.instructorId = req.user.instructorId;
+  }
   res.status(201).json(await fleet.startTrip(vehicleId(req), input));
 });
 
-router.post('/fleet/trips/:id/return', async (req, res) => res.json(await fleet.endTrip(id.parse(req.params.id))));
+router.post('/fleet/trips/:id/return', requirePermission('fleet:check'), async (req, res) => res.json(await fleet.endTrip(id.parse(req.params.id))));
 
-router.post('/fleet/papers/check', async (req, res) => res.json({ changed: await fleet.enforcePapers() }));
+router.post('/fleet/papers/check', requirePermission('fleet:manage'), async (req, res) => res.json({ changed: await fleet.enforcePapers() }));
 
 // ---------------------------------------------------------------- fines
 
-router.get('/fines', async (req, res) => res.json(await fines.listFines()));
-router.get('/fines/sample-sms', async (req, res) => res.json(await fines.sampleSms()));
+router.get('/fines', requirePermission('fines:manage'), async (req, res) => res.json(await fines.listFines()));
+router.get('/fines/sample-sms', requirePermission('fines:manage'), async (req, res) => res.json(await fines.sampleSms()));
 
-router.post('/fines/parse-sms', async (req, res) => {
+router.post('/fines/parse-sms', requirePermission('fines:manage'), async (req, res) => {
   const { text } = z.object({ text: z.string().trim().min(20).max(1000) }).parse(req.body);
   const parsed = fines.parseChallanSms(text);
   res.status(201).json(await fines.addFine({ ...parsed, source: 'SMS', rawText: text }));
 });
 
-router.post('/fines', async (req, res) => {
+router.post('/fines', requirePermission('fines:manage'), async (req, res) => {
   const input = z
     .object({
       vehicleId: id,
@@ -128,23 +135,23 @@ router.post('/webhooks/httpsms/sms', async (req, res) => {
 
 // ---------------------------------------------------------------- messages
 
-router.get('/messages', async (req, res) => {
+router.get('/messages', requirePermission('messages:manage'), async (req, res) => {
   const { status } = z.object({ status: z.enum(['QUEUED', 'SENT', 'FAILED']).optional() }).parse(req.query);
   res.json(await outbox.listMessages({ status }));
 });
 
-router.post('/messages/:id/sent', async (req, res) => res.json(await outbox.markSent(id.parse(req.params.id))));
+router.post('/messages/:id/sent', requirePermission('messages:manage'), async (req, res) => res.json(await outbox.markSent(id.parse(req.params.id))));
 
 // ---------------------------------------------------------------- owner dashboard
 
 const period = z.enum(['today', 'week', 'month']).default('month');
 
-router.get('/dashboard', async (req, res) => {
+router.get('/dashboard', requirePermission('dashboard:view'), async (req, res) => {
   res.json(await dashboard(period.parse(req.query.period)));
 });
 
 // Read-only share link for the accountant or a partner, valid 24 hours.
-router.post('/dashboard/share', async (req, res) => {
+router.post('/dashboard/share', requirePermission('dashboard:view'), async (req, res) => {
   const p = period.parse(req.body?.period);
   res.json({ path: `/share/${signToken({ s: 'dashboard', p }, 24 * 3600)}`, expiresInHours: 24 });
 });

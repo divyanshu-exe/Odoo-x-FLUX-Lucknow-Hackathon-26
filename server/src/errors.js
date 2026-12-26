@@ -9,6 +9,8 @@ export class HttpError extends Error {
 }
 
 export const badRequest = (message, details) => new HttpError(400, message, details);
+export const unauthorized = (message = 'Please sign in to continue.') => new HttpError(401, message);
+export const forbidden = (message = 'You do not have permission to perform this action.') => new HttpError(403, message);
 export const notFound = (what) => new HttpError(404, `${what} not found`);
 export const conflict = (message, details) => new HttpError(409, message, details);
 
