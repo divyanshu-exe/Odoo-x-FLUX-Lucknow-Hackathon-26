@@ -28,3 +28,20 @@
 .option:hover { border-color: var(--brand); background: var(--brand-soft); }
 .timer { font-size: 1.6rem; font-weight: 800; color: var(--brand); font-variant-numeric: tabular-nums; }
 .timer.low { color: var(--danger); }
+
+/* Licence timeline (Gantt): bars, then markers. Legend swatches reuse these classes. */
+.lc-wait { background: repeating-linear-gradient(45deg, #fde68a, #fde68a 6px, #fef3c7 6px, #fef3c7 12px); color: #78350f; }
+.lc-window { background: #a7f3d0; color: #065f46; }
+.lc-urgent { background: #fecaca; color: #7f1d1d; box-shadow: inset 0 0 0 1px #f87171; }
+.lc-lock { background: repeating-linear-gradient(45deg, #fca5a5, #fca5a5 5px, #fee2e2 5px, #fee2e2 10px); color: #7f1d1d; font-weight: 700; }
+.lc-past { background: #e5e7eb; color: #4b5563; }
+.lc-mk-ll { background: #7c3aed; border-radius: 50%; transform: none; }
+.lc-mk-test { background: var(--info); }
+.lc-mk-pending { background: var(--accent); }
+.lc-mk-pass { background: var(--success); }
+.lc-mk-fail { background: var(--danger); }
+.legend i.lc-key { width: 10px; height: 10px; border: 0; transform: rotate(45deg); }
+.legend i.lc-key.lc-mk-ll { transform: none; }
+/* Milestones get their own lane above the bars, so they never cover bar text. */
+.lc-gantt .gantt-bar { top: 21px; bottom: 5px; }
+.lc-gantt .gantt-marker { top: 11px; }

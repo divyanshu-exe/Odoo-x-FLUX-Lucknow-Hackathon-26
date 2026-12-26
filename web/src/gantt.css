@@ -1,0 +1,86 @@
+/* Gantt chart (gantt.jsx). Bars sit absolutely in each row's track, placed in %.
+   Colours and bar insets are wrapped in :where() (zero specificity), so a
+   module's single-class rule such as .k-TRIAL always wins, whatever order the
+   CSS files load in. */
+.gantt {
+  --gantt-row: 46px;
+  --gantt-line: #eef1f4;
+  --gantt-line-major: #dde3ea;
+  position: relative;
+  overflow: auto;
+  max-height: min(72vh, 960px);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+@media (max-width: 640px) {
+  .gantt { --gantt-label: 150px !important; }
+  .gantt-label { padding-left: 8px; padding-right: 6px; }
+}
+.gantt-inner { position: relative; }
+.gantt-head,
+.gantt-row { display: grid; grid-template-columns: var(--gantt-label) minmax(0, 1fr); }
+
+/* axis: sticks to the top while scrolling down */
+.gantt-head { position: sticky; top: 0; z-index: 4; height: 30px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.gantt-corner { position: sticky; left: 0; z-index: 1; background: var(--surface); border-right: 1px solid var(--border); }
+.gantt-axis { position: relative; overflow: hidden; }
+.gantt-tick-label { position: absolute; top: 8px; transform: translateX(-50%); font-size: 0.72rem; color: var(--muted); white-space: nowrap; }
+.gantt-tick-label.is-start { transform: none; padding-left: 4px; }
+.gantt-tick-label.is-end { transform: translateX(-100%); padding-right: 4px; }
+
+/* layers shared by all rows: grid lines, night, now */
+.gantt-body { position: relative; }
+.gantt-layer { position: absolute; top: 0; bottom: 0; left: var(--gantt-label); right: 0; pointer-events: none; }
+.gantt-layer-top { z-index: 2; }
+.gantt-line { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--gantt-line); }
+.gantt-line.major { border-left-color: var(--gantt-line-major); }
+.gantt-shade { position: absolute; top: 0; bottom: 0; }
+.gantt-now { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--danger); }
+.gantt-now::before { content: ''; position: absolute; top: -1px; left: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--danger); }
+
+/* rows: the label column sticks to the left while scrolling sideways */
+.gantt-row { min-height: var(--gantt-row); border-bottom: 1px solid var(--border); }
+.gantt-row:last-child { border-bottom: 0; }
+.gantt-row:hover .gantt-track { background: rgba(15, 118, 110, 0.04); }
+.gantt-label {
+  position: sticky; left: 0; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  min-width: 0; padding: 4px 10px 6px; background: var(--surface); border-right: 1px solid var(--border); font-size: 0.86rem;
+}
+.gantt-label-text { min-width: 0; }
+/* one line each, so every row has the same height; the full text is in the tooltip */
+.gantt-label-text strong,
+.gantt-label-text small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gantt-label small { color: var(--muted); font-size: 0.75rem; }
+/* actions in the label column never wrap or shrink; the name gives way instead */
+.gantt-aside { display: flex; flex-shrink: 0; gap: 4px; }
+.gantt-aside .btn-small { padding: 3px 8px; font-size: 0.78rem; }
+.gantt-load { position: absolute; left: 10px; right: 10px; bottom: 3px; height: 3px; border-radius: 2px; background: var(--border); overflow: hidden; }
+.gantt-load i { display: block; height: 100%; background: var(--brand); }
+.gantt-group { min-height: 28px; background: #f8fafc; }
+.gantt-group .gantt-label { background: #f8fafc; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+.gantt-track { position: relative; z-index: 1; min-width: 0; }
+.gantt-empty { padding: 16px; }
+
+/* chart legend (swatches take the same classes as the bars) */
+.legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 0.8rem; }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; border: 1px solid rgba(0, 0, 0, 0.06); }
+.legend i.legend-now { width: 3px; border: 0; border-radius: 0; background: var(--danger); }
+.legend i.legend-load { width: 16px; height: 3px; border: 0; border-radius: 2px; vertical-align: 3px; background: linear-gradient(90deg, var(--brand) 60%, var(--border) 60%); }
+
+/* bars and markers. No padding on the bar itself: with border-box sizing it
+   would make a 10-minute bar wider than 10 minutes. The text carries it. */
+.gantt-bar { position: absolute; display: flex; align-items: center; min-width: 3px; padding: 0; border: 0; overflow: hidden; text-align: left; }
+:where(.gantt-bar) { top: 6px; bottom: 6px; border-radius: 5px; background: var(--brand); color: #fff; font: inherit; font-size: 0.72rem; }
+.gantt-bar-text { min-width: 0; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.gantt-bar { cursor: pointer; }
+button.gantt-bar:hover { filter: brightness(1.1); }
+button.gantt-bar:focus-visible,
+.gantt-bar.is-selected { outline: 2px solid var(--text); outline-offset: 1px; z-index: 2; }
+.gantt-marker { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; box-shadow: 0 0 0 2px var(--surface); z-index: 2; }
+:where(.gantt-marker) { transform: rotate(45deg); border-radius: 2px; background: var(--info); }
+
+@media print {
+  .gantt { max-height: none; overflow: visible; }
+  .gantt-head, .gantt-label, .gantt-corner { position: static; }
+}
