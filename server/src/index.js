@@ -10,10 +10,9 @@ const server = app.listen(port, () => {
   console.log(`FirstGear API on http://localhost:${port}  (modules: ${loaded.join(', ') || 'none yet'})`);
 });
 
-// Set DISABLE_JOBS=1 to switch the background jobs off (useful while testing).
+
 const stopJobs = process.env.DISABLE_JOBS ? () => {} : startJobs(jobs);
 
-// Graceful shutdown: stop the jobs, let in-flight requests finish, close the pool.
 function shutdown(signal) {
   console.log(`${signal} received, shutting down.`);
   stopJobs();
