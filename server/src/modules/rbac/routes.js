@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { registerConstraintMessages } from '../../errors.js';
-import { id, personName, phone, z } from '../../validate.js';
+import { id, isoDate, personName, phone, z } from '../../validate.js';
 import { ROLES, recordAudit, requireAuth, requirePermission } from './middleware.js';
 import * as svc from './service.js';
 
@@ -22,9 +22,32 @@ router.post('/auth/login', async (req, res) => {
     .object({
       identifier: z.string().trim().min(2, 'Enter username, phone, or email').max(80),
       password: z.string().min(4, 'Enter your password').max(120),
+      expectedRole: z.enum(ROLES).optional(),
     })
     .parse(req.body);
   res.json(await svc.login({ ...input, ip: req.ip }));
+});
+
+router.post('/auth/activate-learner', async (req, res) => {
+  const input = z
+    .object({
+      phone,
+      dob: isoDate,
+      username: z.string().trim().toLowerCase().regex(/^[a-z0-9._-]{3,40}$/, '3–40 lowercase letters, digits, ., _ or -'),
+      password: z.string().min(6, 'Minimum 6 characters').max(120),
+    })
+    .parse(req.body);
+  res.status(201).json(await svc.activateLearner({ ...input, ip: req.ip }));
+});
+
+router.post('/auth/change-password', requireAuth, async (req, res) => {
+  const input = z
+    .object({
+      currentPassword: z.string().min(4, 'Enter your current password').max(120),
+      newPassword: z.string().min(6, 'Minimum 6 characters').max(120),
+    })
+    .parse(req.body);
+  res.json(await svc.changePassword(req.user, { ...input, ip: req.ip }));
 });
 
 router.post('/auth/logout', requireAuth, async (req, res) => {
