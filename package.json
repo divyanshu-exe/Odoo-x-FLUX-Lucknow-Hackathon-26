@@ -2,7 +2,7 @@
   "name": "firstgear",
   "private": true,
   "scripts": {
-    "setup": "npm install --prefix server && npm install --prefix web",
+    "setup": "cd server && npm install && cd ../web && npm install",
     "db:reset": "npm run db:reset --prefix server",
     "db:migrate": "npm run db:migrate --prefix server",
     "dev:server": "npm run dev --prefix server",
