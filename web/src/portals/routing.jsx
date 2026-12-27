@@ -60,12 +60,6 @@ export function usePortalNav(sections) {
 // Is the menu entry `item` the page at `pathname`? Same rule as NavLink.
 export const isCurrent = (item, pathname) => Boolean(matchPath({ path: item.to, end: Boolean(item.end) }, pathname));
 
-// The module route the URL shows.
-export function findRoute(pathname) {
-  const route = appRoutes.find((r) => matchPath(r.path, pathname));
-  return route ? { ...route, moduleTitle: moduleTitle.get(route.module) } : null;
-}
-
 // Downloads the code of the pages in a portal's menu while the browser has
 // nothing else to do, one page at a time, so the first click on any of them
 // opens at once. Skipped when the phone asks to save data or is on 2G.

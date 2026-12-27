@@ -20,15 +20,6 @@ export const ROLE_TONE = {
   LEARNER: 'neutral',
 };
 
-// Each role has its own portal (see App.jsx) and every portal starts at its
-// own home page, so all roles land on "/" after signing in.
-export const ROLE_HOME = {
-  OWNER: '/',
-  STAFF: '/',
-  INSTRUCTOR: '/',
-  LEARNER: '/',
-};
-
 // Starts a new session in the browser: remembered answers belong to the
 // previous person, so they go (see useAsync's cache in ui.jsx).
 function startSession(setUser, user) {
