@@ -4,7 +4,7 @@ import { useAuth } from '../../auth.jsx';
 import { HOUR, MINUTE, addDays, date as fmtDate, istMs, label, time, todayIST } from '../../format.js';
 import Gantt from '../../gantt.jsx';
 import Icon from '../../icons.jsx';
-import { Alert, Badge, Button, Card, Loading, Page, useAsync } from '../../ui.jsx';
+import { Alert, Badge, Button, Card, Loading, Page, useAsync, useDebouncedValue } from '../../ui.jsx';
 import './scheduling.css';
 
 const KINDS = ['PRACTICAL', 'EXTRA', 'TRIAL', 'REFRESHER', 'TEST_DAY'];
@@ -27,10 +27,16 @@ export default function TimetablePage() {
   const ownInstructorId = canManage ? null : user.instructorId ?? -1;
   const [date, setDate] = useState(todayIST);
   const [view, setView] = useState('instructors');
+  const [vehicleKind, setVehicleKind] = useState('');
+  const [q, setQ] = useState('');
+  const search = useDebouncedValue(q).trim();
   const [zoom, setZoom] = useState('fit');
   const [selected, setSelected] = useState(null);
   const [notice, setNotice] = useState(null);
-  const board = useAsync((signal) => api.get('/timetable', { date }, { signal }), [date]);
+  const board = useAsync(
+    (signal) => api.get('/timetable', { date, vehicleKind: vehicleKind || undefined, q: search || undefined }, { signal }),
+    [date, vehicleKind, search]
+  );
   const { reload } = board;
 
   const goTo = (day) => {
@@ -88,6 +94,19 @@ export default function TimetablePage() {
             </Button>
           </span>
           <input type="date" value={date} onChange={(e) => goTo(e.target.value)} aria-label="Day" />
+          <input
+            type="search"
+            placeholder={view === 'instructors' ? 'Filter instructor' : 'Filter vehicle'}
+            aria-label="Filter timetable"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            style={{ width: 160 }}
+          />
+          <select value={vehicleKind} onChange={(e) => setVehicleKind(e.target.value)} aria-label="Filter by vehicle kind">
+            <option value="">All vehicles</option>
+            <option value="CAR">Car</option>
+            <option value="SCOOTER">Scooter</option>
+          </select>
           <select value={view} onChange={(e) => setView(e.target.value)} aria-label="Rows">
             <option value="instructors">By instructor</option>
             <option value="vehicles">By vehicle</option>

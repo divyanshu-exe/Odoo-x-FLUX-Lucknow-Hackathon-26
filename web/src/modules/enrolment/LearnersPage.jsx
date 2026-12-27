@@ -2,42 +2,77 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api.js';
 import { date, dateTime, label, rupees } from '../../format.js';
-import { Alert, Badge, Button, Card, Empty, ErrorBox, Field, Loading, Page, useAsync, useDebouncedValue, useSubmit } from '../../ui.jsx';
+import { Alert, Badge, Button, Card, Empty, ErrorBox, Field, Loading, Page, Pagination, useAsync, useDebouncedValue, useSubmit } from '../../ui.jsx';
 
 // Any staff member finds a learner in seconds (fuzzy name or phone) and sees the whole history.
 export default function LearnersPage() {
   const [q, setQ] = useState('');
+  const [courseCode, setCourseCode] = useState('');
+  const [dueOnly, setDueOnly] = useState(false);
+  const [page, setPage] = useState(1);
   const [selected, setSelected] = useState(null);
   const query = useDebouncedValue(q).trim();
-  const results = useAsync((signal) => (query ? api.get('/learners/search', { q: query }, { signal }) : Promise.resolve([])), [query]);
+  const results = useAsync(
+    (signal) =>
+      api.get(
+        '/learners/search',
+        { q: query, courseCode: courseCode || undefined, dueOnly: dueOnly || undefined, page, pageSize: 15 },
+        { signal }
+      ),
+    [query, courseCode, dueOnly, page]
+  );
 
   return (
     <Page title="Learners" subtitle='Type a name (even misspelt: "arav" finds Aarav) or a phone number.'>
       <Card>
-        <input autoFocus type="search" placeholder="Search learners" aria-label="Search learners" value={q} onChange={(e) => setQ(e.target.value)} />
+        <div className="filter-bar">
+          <input
+            autoFocus
+            type="search"
+            placeholder="Search learners by name or phone"
+            aria-label="Search learners"
+            value={q}
+            onChange={(e) => { setQ(e.target.value); setPage(1); }}
+          />
+          <select value={courseCode} onChange={(e) => { setCourseCode(e.target.value); setPage(1); }} aria-label="Filter by course">
+            <option value="">All courses</option>
+            <option value="CAR_L">Car Learner</option>
+            <option value="CAR_LIC">Car + Licence</option>
+            <option value="TW">Two-Wheeler</option>
+            <option value="REFRESHER">Refresher</option>
+          </select>
+          <label className="check">
+            <input type="checkbox" checked={dueOnly} onChange={(e) => { setDueOnly(e.target.checked); setPage(1); }} />
+            With dues only
+          </label>
+        </div>
         <Loading state={results}>
-          {(list) =>
-            list.length ? (
-              <div className="table-wrap">
-                <table>
-                  <tbody>
-                    {list.map((l) => (
-                      <tr key={l.id} onClick={() => setSelected(l.id)} className={`is-clickable${selected === l.id ? ' is-selected' : ''}`}>
-                        <td>
-                          {/* The row handles the click; the button lets keyboard users open it too. */}
-                          <button type="button" className="cell-button" aria-pressed={selected === l.id}><strong>{l.full_name}</strong></button>
-                          <br /><span className="muted small">{l.phone}</span>
-                        </td>
-                        <td>{l.course_name ?? '—'}</td>
-                        <td>{l.lessons_included ? `${l.used}/${l.lessons_included} lessons` : ''}</td>
-                        <td className="right">{l.due_paise > 0 ? <Badge tone="warn">Due {rupees(l.due_paise)}</Badge> : <Badge tone="success">Paid up</Badge>}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+          {(res) => {
+            const list = res?.items ?? res ?? [];
+            return list.length ? (
+              <div className="stack">
+                <div className="table-wrap">
+                  <table>
+                    <tbody>
+                      {list.map((l) => (
+                        <tr key={l.id} onClick={() => setSelected(l.id)} className={`is-clickable${selected === l.id ? ' is-selected' : ''}`}>
+                          <td>
+                            {/* The row handles the click; the button lets keyboard users open it too. */}
+                            <button type="button" className="cell-button" aria-pressed={selected === l.id}><strong>{l.full_name}</strong></button>
+                            <br /><span className="muted small">{l.phone}</span>
+                          </td>
+                          <td>{l.course_name ?? '—'}</td>
+                          <td>{l.lessons_included ? `${l.used}/${l.lessons_included} lessons` : ''}</td>
+                          <td className="right">{l.due_paise > 0 ? <Badge tone="warn">Due {rupees(l.due_paise)}</Badge> : <Badge tone="success">Paid up</Badge>}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {res?.total != null && <Pagination {...res} onPage={setPage} />}
               </div>
-            ) : query && !results.loading ? <Empty>No match.</Empty> : null
-          }
+            ) : !results.loading ? <Empty>No matching learners.</Empty> : null;
+          }}
         </Loading>
       </Card>
       {selected && <LearnerDetail key={selected} learnerId={selected} />}

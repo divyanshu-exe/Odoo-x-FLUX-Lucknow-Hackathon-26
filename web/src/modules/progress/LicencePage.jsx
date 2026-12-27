@@ -2,14 +2,35 @@ import { useCallback, useMemo, useState } from 'react';
 import { api } from '../../api.js';
 import { DAY, IST_OFFSET_MS, addDays, date, dateTime, istDay, istIso, istMs, label, monthName, todayIST } from '../../format.js';
 import Gantt from '../../gantt.jsx';
-import { Alert, Badge, Button, Card, Loading, Page, useAsync } from '../../ui.jsx';
+import { Alert, Badge, Button, Card, Loading, Page, Pagination, useAsync, useDebouncedValue } from '../../ui.jsx';
 import './progress.css';
 
 const STAGES = ['DOCS_PENDING', 'LL_APPLIED', 'LL_ISSUED', 'DL_TEST_BOOKED', 'DL_FAILED', 'DL_PASSED'];
 
 // Where every learner stands, from documents to test passed. No learner's licence runs out unnoticed.
 export default function LicencePage() {
-  const board = useAsync((signal) => api.get('/licence/board', undefined, { signal }), []);
+  const [q, setQ] = useState('');
+  const [classCode, setClassCode] = useState('');
+  const [stageFilter, setStageFilter] = useState('');
+  const [expiringOnly, setExpiringOnly] = useState(false);
+  const [page, setPage] = useState(1);
+  const search = useDebouncedValue(q).trim();
+  const board = useAsync(
+    (signal) =>
+      api.get(
+        '/licence/board',
+        {
+          q: search || undefined,
+          classCode: classCode || undefined,
+          stage: stageFilter || undefined,
+          expiringOnly: expiringOnly || undefined,
+          page,
+          pageSize: 15,
+        },
+        { signal }
+      ),
+    [search, classCode, stageFilter, expiringOnly, page]
+  );
   const [view, setView] = useState('timeline');
   const [notice, setNotice] = useState(null);
   const { reload } = board;
@@ -63,6 +84,32 @@ export default function LicencePage() {
       }
     >
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
+      <Card>
+        <div className="filter-bar">
+          <input
+            type="search"
+            placeholder="Search learner name or phone"
+            aria-label="Search licence cases"
+            value={q}
+            onChange={(e) => { setQ(e.target.value); setPage(1); }}
+          />
+          <select value={classCode} onChange={(e) => { setClassCode(e.target.value); setPage(1); }} aria-label="Filter by class">
+            <option value="">All classes</option>
+            <option value="LMV">LMV (Car)</option>
+            <option value="MCWG">MCWG (Two-wheeler)</option>
+          </select>
+          <select value={stageFilter} onChange={(e) => { setStageFilter(e.target.value); setPage(1); }} aria-label="Filter by stage">
+            <option value="">All stages</option>
+            {STAGES.map((s) => (
+              <option key={s} value={s}>{label(s)}</option>
+            ))}
+          </select>
+          <label className="check">
+            <input type="checkbox" checked={expiringOnly} onChange={(e) => { setExpiringOnly(e.target.checked); setPage(1); }} />
+            Expiring within 30 days
+          </label>
+        </div>
+      </Card>
       <Loading state={board}>
         {(b) => (
           <>
@@ -98,34 +145,38 @@ export default function LicencePage() {
                   minTrackWidth={760}
                   empty={<p className="gantt-empty muted">No licence cases yet.</p>}
                 />
+                {b.pagination && <Pagination {...b.pagination} onPage={setPage} />}
               </Card>
             ) : (
-              <div className="kanban">
-                {STAGES.map((stage) => {
-                  const cases = b.cases.filter((c) => c.stage === stage);
-                  return (
-                  <div key={stage} className="kanban-col">
-                    <h3>{label(stage)} <small>{cases.length}</small></h3>
-                    {cases.map((c) => (
-                      <div key={c.id} className={`kcard${urgency(c)}`}>
-                        <strong>{c.full_name}</strong>
-                        <span className="muted">{c.class} · {c.course_name ?? '—'}</span>
-                        {c.ll_test_on && stage === 'LL_APPLIED' && <span>LL test {date(c.ll_test_on)}</span>}
-                        {c.ll_valid_till && (
-                          <span>
-                            LL till {date(c.ll_valid_till)}{' '}
-                            <Badge tone={c.days_to_expiry <= 15 ? 'danger' : c.days_to_expiry <= 30 ? 'warn' : 'neutral'}>{c.days_to_expiry} days</Badge>
-                          </span>
-                        )}
-                        {c.days_to_eligible > 0 && stage === 'LL_ISSUED' && <span>Test allowed from {date(c.dl_eligible_on)}</span>}
-                        {c.next_test_at && <span>Test {dateTime(c.next_test_at)} · {c.next_test_vehicle}</span>}
-                        {c.last_result && <span>Last: <Badge tone={c.last_result === 'PASS' ? 'success' : 'danger'}>{c.last_result}</Badge> {c.last_failed_items?.join(', ')}</span>}
-                        <div className="row"><CaseActions c={c} actions={actions} /></div>
-                      </div>
-                    ))}
-                  </div>
-                  );
-                })}
+              <div className="stack">
+                <div className="kanban">
+                  {STAGES.map((stage) => {
+                    const cases = b.cases.filter((c) => c.stage === stage);
+                    return (
+                    <div key={stage} className="kanban-col">
+                      <h3>{label(stage)} <small>{cases.length}</small></h3>
+                      {cases.map((c) => (
+                        <div key={c.id} className={`kcard${urgency(c)}`}>
+                          <strong>{c.full_name}</strong>
+                          <span className="muted">{c.class} · {c.course_name ?? '—'}</span>
+                          {c.ll_test_on && stage === 'LL_APPLIED' && <span>LL test {date(c.ll_test_on)}</span>}
+                          {c.ll_valid_till && (
+                            <span>
+                              LL till {date(c.ll_valid_till)}{' '}
+                              <Badge tone={c.days_to_expiry <= 15 ? 'danger' : c.days_to_expiry <= 30 ? 'warn' : 'neutral'}>{c.days_to_expiry} days</Badge>
+                            </span>
+                          )}
+                          {c.days_to_eligible > 0 && stage === 'LL_ISSUED' && <span>Test allowed from {date(c.dl_eligible_on)}</span>}
+                          {c.next_test_at && <span>Test {dateTime(c.next_test_at)} · {c.next_test_vehicle}</span>}
+                          {c.last_result && <span>Last: <Badge tone={c.last_result === 'PASS' ? 'success' : 'danger'}>{c.last_result}</Badge> {c.last_failed_items?.join(', ')}</span>}
+                          <div className="row"><CaseActions c={c} actions={actions} /></div>
+                        </div>
+                      ))}
+                    </div>
+                    );
+                  })}
+                </div>
+                {b.pagination && <Pagination {...b.pagination} onPage={setPage} />}
               </div>
             )}
           </>

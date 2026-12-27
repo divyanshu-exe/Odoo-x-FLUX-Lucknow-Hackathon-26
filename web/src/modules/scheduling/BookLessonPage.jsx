@@ -3,7 +3,7 @@ import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { addDays, date as fmtDate, dateTime, label, rupees, time, todayIST } from '../../format.js';
 import Icon from '../../icons.jsx';
-import { Alert, Badge, Button, Card, Empty, ErrorBox, Field, Loading, Page, useAsync, useDebouncedValue, useSubmit } from '../../ui.jsx';
+import { Alert, Badge, Button, Card, Empty, ErrorBox, Field, Loading, Page, Pagination, useAsync, useDebouncedValue, useSubmit } from '../../ui.jsx';
 import './scheduling.css';
 
 export default function BookLessonPage() {
@@ -11,6 +11,10 @@ export default function BookLessonPage() {
   const isLearner = user.role === 'LEARNER';
   const canManage = hasPermission('scheduling:manage');
   const [q, setQ] = useState('');
+  const [vehicleFilter, setVehicleFilter] = useState('');
+  const [learnerPage, setLearnerPage] = useState(1);
+  const [lessonStatus, setLessonStatus] = useState('');
+  const [lessonPage, setLessonPage] = useState(1);
   const query = useDebouncedValue(q);
   const [learner, setLearner] = useState(null);
   const [date, setDate] = useState(addDays(todayIST(), 1));
@@ -20,16 +24,35 @@ export default function BookLessonPage() {
   const [weeks, setWeeks] = useState(1);
   const [slots, setSlots] = useState(null);
   const [notice, setNotice] = useState(null);
-  const learners = useAsync((signal) => api.get('/scheduling/learners', { q: query }, { signal }), [query]);
+  const learners = useAsync(
+    (signal) =>
+      api.get(
+        '/scheduling/learners',
+        { q: query || undefined, vehicleKind: vehicleFilter || undefined, page: learnerPage, pageSize: 8 },
+        { signal }
+      ),
+    [query, vehicleFilter, learnerPage]
+  );
   useEffect(() => {
-    if (isLearner && learners.data?.length && !learner) {
-      const self = learners.data[0];
+    const rows = learners.data?.items ?? learners.data ?? [];
+    if (isLearner && rows.length && !learner) {
+      const self = rows[0];
       setLearner(self);
       setInstructorId(self.preferred_instructor_id ? String(self.preferred_instructor_id) : '');
     }
   }, [isLearner, learners.data, learner]);
   const instructors = useAsync((signal) => api.get('/scheduling/instructors', undefined, { signal }), []);
-  const lessons = useAsync((signal) => (learner ? api.get(`/learners/${learner.id}/lessons`, undefined, { signal }) : Promise.resolve(null)), [learner?.id]);
+  const lessons = useAsync(
+    (signal) =>
+      learner
+        ? api.get(
+            `/learners/${learner.id}/lessons`,
+            { status: lessonStatus || undefined, page: lessonPage, pageSize: 8 },
+            { signal }
+          )
+        : Promise.resolve(null),
+    [learner?.id, lessonStatus, lessonPage]
+  );
   const selectedInstructorId = instructorId ? Number(instructorId) : undefined;
   const find = useSubmit(async () =>
     setSlots(await api.get('/availability', { learnerId: learner.id, date, pickup, instructorId: selectedInstructorId }))
@@ -96,39 +119,61 @@ export default function BookLessonPage() {
       <div className={isLearner ? '' : 'grid grid-2'}>
         {!isLearner && (
           <Card title="1. Learner">
-            <input placeholder="Search name or phone" value={q} onChange={(e) => setQ(e.target.value)} />
+            <div className="filter-bar">
+              <input
+                type="search"
+                placeholder="Search name or phone"
+                aria-label="Search learner"
+                value={q}
+                onChange={(e) => { setQ(e.target.value); setLearnerPage(1); }}
+              />
+              <select
+                value={vehicleFilter}
+                aria-label="Filter by vehicle kind"
+                onChange={(e) => { setVehicleFilter(e.target.value); setLearnerPage(1); }}
+              >
+                <option value="">All vehicles</option>
+                <option value="CAR">Car</option>
+                <option value="SCOOTER">Scooter</option>
+              </select>
+            </div>
             <Loading state={learners}>
-              {(list) =>
-                list.length ? (
-                  <div className="table-wrap">
-                    <table>
-                      <tbody>
-                        {list.map((l) => (
-                          <tr
-                            key={l.id}
-                            className={`is-clickable${learner?.id === l.id ? ' is-selected' : ''}`}
-                            onClick={() => {
-                              setLearner(l);
-                              setInstructorId(l.preferred_instructor_id ? String(l.preferred_instructor_id) : '');
-                              setSlots(null);
-                            }}
-                          >
-                            <td>
-                              {/* The row handles the click; the button lets keyboard users pick it too. */}
-                              <button type="button" className="cell-button" aria-pressed={learner?.id === l.id}><strong>{l.full_name}</strong></button>
-                              <br /><span className="muted small">{l.phone}</span>
-                            </td>
-                            <td>{l.course_name ?? <Badge>No course</Badge>}</td>
-                            <td className="right">{l.lessons_included ? `${l.used}/${l.lessons_included} used` : ''}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+              {(res) => {
+                const list = res?.items ?? res ?? [];
+                return list.length ? (
+                  <div className="stack">
+                    <div className="table-wrap">
+                      <table>
+                        <tbody>
+                          {list.map((l) => (
+                            <tr
+                              key={l.id}
+                              className={`is-clickable${learner?.id === l.id ? ' is-selected' : ''}`}
+                              onClick={() => {
+                                setLearner(l);
+                                setInstructorId(l.preferred_instructor_id ? String(l.preferred_instructor_id) : '');
+                                setLessonPage(1);
+                                setSlots(null);
+                              }}
+                            >
+                              <td>
+                                {/* The row handles the click; the button lets keyboard users pick it too. */}
+                                <button type="button" className="cell-button" aria-pressed={learner?.id === l.id}><strong>{l.full_name}</strong></button>
+                                <br /><span className="muted small">{l.phone}</span>
+                              </td>
+                              <td>{l.course_name ?? <Badge>No course</Badge>}</td>
+                              <td className="right">{l.lessons_included ? `${l.used}/${l.lessons_included} used` : ''}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    {res?.total != null && <Pagination {...res} onPage={setLearnerPage} />}
                   </div>
                 ) : (
                   <Empty>No learners found.</Empty>
-                )
-              }
+                );
+              }}
             </Loading>
           </Card>
         )}
@@ -242,32 +287,49 @@ export default function BookLessonPage() {
       )}
 
       {learner && (
-        <Card title={isLearner ? 'My lessons' : 'Lessons of this learner'}>
+        <Card
+          title={isLearner ? 'My lessons' : 'Lessons of this learner'}
+          actions={
+            <select
+              aria-label="Filter lessons by status"
+              value={lessonStatus}
+              onChange={(e) => { setLessonStatus(e.target.value); setLessonPage(1); }}
+            >
+              <option value="">All statuses</option>
+              {['BOOKED', 'DONE', 'CANCELLED', 'LATE_CANCEL', 'NO_SHOW'].map((s) => (
+                <option key={s} value={s}>{label(s)}</option>
+              ))}
+            </select>
+          }
+        >
           <Loading state={lessons}>
             {(d) =>
               d?.lessons?.length ? (
-                <div className="table-wrap">
-                  <table>
-                    <thead><tr><th>When</th><th>Kind</th><th>With</th><th>Status</th><th /></tr></thead>
-                    <tbody>
-                      {d.lessons.map((l) => (
-                        <tr key={l.id}>
-                          <td>{dateTime(l.starts_at)}</td>
-                          <td>{label(l.kind)}{l.price_paise ? ` · ${rupees(l.price_paise)}` : ''}</td>
-                          <td>{l.instructor_name} · {l.vehicle_code}</td>
-                          <td><Badge tone={l.status === 'BOOKED' ? 'info' : l.counts_against_course ? 'neutral' : 'warn'}>{label(l.status)}</Badge></td>
-                          <td className="right">
-                            {l.status === 'BOOKED' && new Date(l.starts_at) > new Date() && (
-                              <Button variant="ghost" small onClick={() => cancel(l)}>{isLearner ? 'Cancel lesson' : 'Learner cancels'}</Button>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="stack">
+                  <div className="table-wrap">
+                    <table>
+                      <thead><tr><th>When</th><th>Kind</th><th>With</th><th>Status</th><th /></tr></thead>
+                      <tbody>
+                        {d.lessons.map((l) => (
+                          <tr key={l.id}>
+                            <td>{dateTime(l.starts_at)}</td>
+                            <td>{label(l.kind)}{l.price_paise ? ` · ${rupees(l.price_paise)}` : ''}</td>
+                            <td>{l.instructor_name} · {l.vehicle_code}</td>
+                            <td><Badge tone={l.status === 'BOOKED' ? 'info' : l.counts_against_course ? 'neutral' : 'warn'}>{label(l.status)}</Badge></td>
+                            <td className="right">
+                              {l.status === 'BOOKED' && new Date(l.starts_at) > new Date() && (
+                                <Button variant="ghost" small onClick={() => cancel(l)}>{isLearner ? 'Cancel lesson' : 'Learner cancels'}</Button>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {d.pagination && <Pagination {...d.pagination} onPage={setLessonPage} />}
                 </div>
               ) : (
-                <Empty>No lessons yet.</Empty>
+                <Empty>No lessons match.</Empty>
               )
             }
           </Loading>

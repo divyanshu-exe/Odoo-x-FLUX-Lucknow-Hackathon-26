@@ -405,6 +405,12 @@ tr.is-clickable { cursor: pointer; }
 tr.is-selected td,
 tr.is-selected:hover td { background: var(--brand-softer); }
 tr.is-selected td:first-child { box-shadow: inset 3px 0 0 var(--brand); }
+.filter-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.filter-bar input[type='search'],
+.filter-bar input[type='text'],
+.filter-bar input:not([type]) { min-width: 180px; flex: 1 1 200px; max-width: 300px; }
+.pagination-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding-top: 4px; }
+.pagination-size { min-height: 30px; padding: 4px 8px; font-size: 0.8125rem; }
 
 /* ---------- status bar (Odoo's stage arrows) ---------- */
 .statusbar { display: flex; margin: 0; padding: 0; list-style: none; overflow-x: auto; font-size: 0.75rem; font-weight: 600; scrollbar-width: none; }
