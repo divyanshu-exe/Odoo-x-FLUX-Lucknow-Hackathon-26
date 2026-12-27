@@ -63,6 +63,10 @@ router.get('/enquiries', requirePermission('enrolment:write'), async (req, res) 
   );
 });
 
+router.get('/enquiries/:id', requirePermission('enrolment:write'), async (req, res) => {
+  res.json(await svc.getEnquiry(id.parse(req.params.id)));
+});
+
 router.post('/enquiries', requirePermission('enrolment:write'), async (req, res) => {
   res.status(201).json(await svc.createEnquiry(enquirySchema.parse(req.body)));
 });
@@ -133,7 +137,15 @@ router.get('/learners/search', requirePermission('enrolment:read'), async (req, 
 });
 
 router.get('/learners/:id/profile', requireSelfLearnerOrPermission('enrolment:read'), async (req, res) => res.json(await svc.learnerProfile(id.parse(req.params.id))));
-router.get('/learners/:id/history', requireSelfLearnerOrPermission('enrolment:read'), async (req, res) => res.json(await svc.learnerHistory(id.parse(req.params.id))));
+router.get('/learners/:id/history', requireSelfLearnerOrPermission('enrolment:read'), async (req, res) => {
+  const filters = z
+    .object({
+      type: z.enum(['ENQUIRY', 'ENROLLED', 'LESSON', 'INVOICE', 'PAYMENT']).optional(),
+      ...paginationFields,
+    })
+    .parse(req.query);
+  res.json(await svc.learnerHistory(id.parse(req.params.id), filters));
+});
 router.get('/learners/:id/account', requireSelfLearnerOrPermission('enrolment:read'), async (req, res) => res.json(await billing.learnerAccount(id.parse(req.params.id))));
 
 // ---------------------------------------------------------------- billing

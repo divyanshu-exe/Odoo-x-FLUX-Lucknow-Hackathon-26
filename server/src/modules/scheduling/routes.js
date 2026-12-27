@@ -62,14 +62,16 @@ router.get('/availability', requirePermission('scheduling:read'), async (req, re
 });
 
 router.get('/timetable', requirePermission('scheduling:manage', 'fleet:read'), async (req, res) => {
-  const { date, vehicleKind, q } = z
+  const { date, vehicleKind, q, view, page, pageSize } = z
     .object({
       date: isoDate.default(todayIST),
       vehicleKind: z.enum(['CAR', 'SCOOTER']).optional(),
       q: z.string().trim().max(60).optional(),
+      view: z.enum(['instructors', 'vehicles']).default('instructors'),
+      ...paginationFields,
     })
     .parse(req.query);
-  res.json(await svc.timetable(date, { vehicleKind, q }));
+  res.json(await svc.timetable(date, { vehicleKind, q, view, page, pageSize }));
 });
 
 const bookSchema = z.object({

@@ -81,9 +81,15 @@ export default function LearnersPage() {
 }
 
 function LearnerDetail({ learnerId }) {
+  const [invPage, setInvPage] = useState(1);
+  const [histType, setHistType] = useState('');
+  const [histPage, setHistPage] = useState(1);
   const profile = useAsync((signal) => api.get(`/learners/${learnerId}/profile`, undefined, { signal }), [learnerId]);
   const account = useAsync((signal) => api.get(`/learners/${learnerId}/account`, undefined, { signal }), [learnerId]);
-  const history = useAsync((signal) => api.get(`/learners/${learnerId}/history`, undefined, { signal }), [learnerId]);
+  const history = useAsync(
+    (signal) => api.get(`/learners/${learnerId}/history`, { type: histType || undefined, page: histPage, pageSize: 10 }, { signal }),
+    [learnerId, histType, histPage]
+  );
   const [notice, setNotice] = useState(null);
 
   function paid(r) {
@@ -129,17 +135,30 @@ function LearnerDetail({ learnerId }) {
                   ))}
                 </p>
               )}
-              <table>
-                <tbody>
-                  {a.invoices.map((i) => (
-                    <tr key={i.id}>
-                      <td><Link to={`/invoices/${i.id}`}>{i.number}</Link><br /><span className="muted small">{date(i.issued_at)}</span></td>
-                      <td className="right">{rupees(i.total_paise)}</td>
-                      <td className="right">{i.due_paise > 0 ? <Badge tone="warn">{rupees(i.due_paise)} due</Badge> : <Badge tone="success">Paid</Badge>}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              {(() => {
+                const invSize = 5;
+                const invTotal = a.invoices.length;
+                const invTotalPages = Math.max(1, Math.ceil(invTotal / invSize));
+                const invRows = a.invoices.slice((invPage - 1) * invSize, invPage * invSize);
+                return (
+                  <div className="stack">
+                    <table>
+                      <tbody>
+                        {invRows.map((i) => (
+                          <tr key={i.id}>
+                            <td><Link to={`/invoices/${i.id}`}>{i.number}</Link><br /><span className="muted small">{date(i.issued_at)}</span></td>
+                            <td className="right">{rupees(i.total_paise)}</td>
+                            <td className="right">{i.due_paise > 0 ? <Badge tone="warn">{rupees(i.due_paise)} due</Badge> : <Badge tone="success">Paid</Badge>}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {invTotal > invSize && (
+                      <Pagination page={invPage} totalPages={invTotalPages} total={invTotal} pageSize={invSize} onPage={setInvPage} />
+                    )}
+                  </div>
+                );
+              })()}
               {notice && <Alert tone="success">{notice}</Alert>}
               {a.totalDuePaise > 0 && <PaymentForm learnerId={learnerId} onPaid={paid} />}
             </div>
@@ -147,17 +166,38 @@ function LearnerDetail({ learnerId }) {
         </Loading>
       </Card>
 
-      <Card title="History with the school" className="span-2">
+      <Card
+        title="History with the school"
+        className="span-2"
+        actions={
+          <select value={histType} onChange={(e) => { setHistType(e.target.value); setHistPage(1); }} aria-label="Filter history by type">
+            <option value="">All events</option>
+            <option value="ENQUIRY">Enquiry</option>
+            <option value="ENROLLED">Enrolled</option>
+            <option value="LESSON">Lesson</option>
+            <option value="INVOICE">Invoice</option>
+            <option value="PAYMENT">Payment</option>
+          </select>
+        }
+      >
         <Loading state={history}>
-          {(h) => (
-            <table>
-              <tbody>
-                {h.map((e, i) => (
-                  <tr key={i}><td className="small muted history-when">{dateTime(e.at)}</td><td><Badge>{label(e.type)}</Badge> {e.text}</td></tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+          {(res) => {
+            const rows = res?.items ?? res ?? [];
+            return rows.length ? (
+              <div className="stack">
+                <table>
+                  <tbody>
+                    {rows.map((e, i) => (
+                      <tr key={i}><td className="small muted history-when">{dateTime(e.at)}</td><td><Badge>{label(e.type)}</Badge> {e.text}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+                {res?.total != null && <Pagination {...res} onPage={setHistPage} />}
+              </div>
+            ) : (
+              <Empty>No history events match.</Empty>
+            );
+          }}
         </Loading>
       </Card>
     </div>
