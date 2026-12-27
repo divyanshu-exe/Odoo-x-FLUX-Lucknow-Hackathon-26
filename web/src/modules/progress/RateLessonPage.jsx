@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { label, time, todayIST } from '../../format.js';
-import { Alert, Badge, Button, Card, Empty, ErrorBox, Field, Loading, Page, useAsync, useSubmit } from '../../ui.jsx';
+import { Alert, Badge, Button, Card, Empty, ErrorBox, Field, Loading, Page, Pagination, useAsync, useSubmit } from '../../ui.jsx';
 import './progress.css';
 
 const RATING_HELP = { 1: 'Introduced', 2: 'Needs help', 3: 'Mostly on own', 4: 'Test-ready' };
@@ -19,6 +19,7 @@ export default function RateLessonPage() {
   const [params] = useSearchParams();
   const [date, setDate] = useState(() => (/^\d{4}-\d{2}-\d{2}$/.test(params.get('date') ?? '') ? params.get('date') : todayIST()));
   const [lessonId, setLessonId] = useState(() => Number(params.get('lesson')) || null);
+  const [lessonPage, setLessonPage] = useState(1);
   const day = useAsync(
     (signal) => (instructorId ? api.get('/progress/instructor-day', { instructorId, date }, { signal }) : Promise.resolve([])),
     [instructorId, date]
@@ -31,32 +32,41 @@ export default function RateLessonPage() {
           {isInstructor ? (
             <strong>{user.fullName}</strong>
           ) : (
-            <select value={instructorId ?? ''} onChange={(e) => { setInstructorId(Number(e.target.value) || null); setLessonId(null); }}>
+            <select value={instructorId ?? ''} onChange={(e) => { setInstructorId(Number(e.target.value) || null); setLessonId(null); setLessonPage(1); }}>
               <option value="">I am…</option>
               {(instructors.data ?? []).map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
             </select>
           )}
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          <input type="date" value={date} onChange={(e) => { setDate(e.target.value); setLessonPage(1); }} />
         </div>
         <Loading state={day}>
-          {(lessons) =>
-            lessons.length ? (
-              <table>
-                <tbody>
-                  {lessons.map((l) => (
-                    <tr key={l.id} onClick={() => setLessonId(l.id)} className={`is-clickable${lessonId === l.id ? ' is-selected' : ''}`}>
-                      <td className="nowrap">{time(l.starts_at)}</td>
-                      <td>
-                        <button type="button" className="cell-button" aria-pressed={lessonId === l.id}><strong>{l.learner_name}</strong></button>
-                        <br /><span className="muted small">{label(l.kind)} · {l.vehicle_code}</span>
-                      </td>
-                      <td className="right">{l.rated ? <Badge tone="success">Rated</Badge> : <Badge>{label(l.status)}</Badge>}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            ) : instructorId ? <Empty>No lessons that day.</Empty> : null
-          }
+          {(lessons) => {
+            const pageSize = 10;
+            const totalPages = Math.max(1, Math.ceil(lessons.length / pageSize));
+            const safePage = Math.min(lessonPage, totalPages);
+            const slice = lessons.slice((safePage - 1) * pageSize, safePage * pageSize);
+            return slice.length ? (
+              <div className="stack">
+                <table>
+                  <tbody>
+                    {slice.map((l) => (
+                      <tr key={l.id} onClick={() => setLessonId(l.id)} className={`is-clickable${lessonId === l.id ? ' is-selected' : ''}`}>
+                        <td className="nowrap">{time(l.starts_at)}</td>
+                        <td>
+                          <button type="button" className="cell-button" aria-pressed={lessonId === l.id}><strong>{l.learner_name}</strong></button>
+                          <br /><span className="muted small">{label(l.kind)} · {l.vehicle_code}</span>
+                        </td>
+                        <td className="right">{l.rated ? <Badge tone="success">Rated</Badge> : <Badge>{label(l.status)}</Badge>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {lessons.length > pageSize && (
+                  <Pagination page={safePage} totalPages={totalPages} total={lessons.length} pageSize={pageSize} onPage={setLessonPage} />
+                )}
+              </div>
+            ) : instructorId ? <Empty>No lessons that day.</Empty> : null;
+          }}
         </Loading>
       </Card>
       {lessonId && <RatingSheet key={lessonId} lessonId={lessonId} onSaved={day.reload} />}

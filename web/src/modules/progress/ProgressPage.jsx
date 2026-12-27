@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { dateTime, label } from '../../format.js';
-import { Alert, Badge, Button, Card, Empty, Loading, Page, useAsync } from '../../ui.jsx';
+import { Alert, Badge, Button, Card, Empty, Loading, Page, Pagination, useAsync } from '../../ui.jsx';
 import LearnerPicker from './LearnerPicker.jsx';
 import ProgressView from './ProgressView.jsx';
 
@@ -28,6 +28,7 @@ export default function ProgressPage() {
 function Detail({ learnerId }) {
   const progress = useAsync((signal) => api.get(`/learners/${learnerId}/progress`, undefined, { signal }), [learnerId]);
   const [link, setLink] = useState(null);
+  const [notesPage, setNotesPage] = useState(1);
   async function share() {
     try {
       const r = await api.post(`/learners/${learnerId}/parent-link`);
@@ -68,9 +69,22 @@ function Detail({ learnerId }) {
                   · <a target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(`FirstGear progress for ${p.learner.name}: ${link.url}`)}`}>send on WhatsApp</a>
                 </Alert>
               )}
-              {p.notes.length ? p.notes.map((n, i) => (
-                <p key={i} className="small"><strong>{n.instructor_name}</strong> · {dateTime(n.starts_at)}<br />{n.note}</p>
-              )) : <Empty>No notes yet.</Empty>}
+              {p.notes.length ? (
+                <div className="stack">
+                  {p.notes.slice((notesPage - 1) * 5, notesPage * 5).map((n, i) => (
+                    <p key={i} className="small"><strong>{n.instructor_name}</strong> · {dateTime(n.starts_at)}<br />{n.note}</p>
+                  ))}
+                  {p.notes.length > 5 && (
+                    <Pagination
+                      page={notesPage}
+                      totalPages={Math.max(1, Math.ceil(p.notes.length / 5))}
+                      total={p.notes.length}
+                      pageSize={5}
+                      onPage={setNotesPage}
+                    />
+                  )}
+                </div>
+              ) : <Empty>No notes yet.</Empty>}
             </Card>
           </div>
         </>

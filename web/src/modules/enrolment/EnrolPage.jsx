@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../../api.js';
 import { date as fmtDate, label, rupees } from '../../format.js';
-import { Alert, Badge, Button, Card, ErrorBox, Field, Loading, Page, useAsync, useSubmit } from '../../ui.jsx';
+import { Alert, Badge, Button, Card, Empty, ErrorBox, Field, Loading, Page, Pagination, useAsync, useDebouncedValue, useSubmit } from '../../ui.jsx';
 import SignaturePad from './SignaturePad.jsx';
 
 // Trial went well -> enrol without typing the details again: name and phone
@@ -10,7 +10,20 @@ import SignaturePad from './SignaturePad.jsx';
 export default function EnrolPage() {
   const { enquiryId } = useParams();
   const navigate = useNavigate();
-  const enquiries = useAsync((signal) => api.get('/enquiries', undefined, { signal }), []);
+  const [enqQ, setEnqQ] = useState('');
+  const [enqPage, setEnqPage] = useState(1);
+  const enqSearch = useDebouncedValue(enqQ).trim();
+  const enquiries = useAsync(
+    (signal) =>
+      enquiryId
+        ? Promise.resolve(null)
+        : api.get('/enquiries', { stageGroup: 'OPEN', q: enqSearch || undefined, page: enqPage, pageSize: 15 }, { signal }),
+    [enquiryId, enqSearch, enqPage]
+  );
+  const singleEnquiry = useAsync(
+    (signal) => (enquiryId ? api.get(`/enquiries/${enquiryId}`, undefined, { signal }) : Promise.resolve(null)),
+    [enquiryId]
+  );
   const courses = useAsync((signal) => api.get('/courses', undefined, { signal }), []);
   const [form, setForm] = useState({
     courseCode: 'CAR_LIC', dob: '', gender: 'M', address: '', wantsWomanInstructor: false, parentCanView: false,
@@ -22,7 +35,7 @@ export default function EnrolPage() {
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
   const setGuardian = (k) => (e) => setForm({ ...form, guardian: { ...form.guardian, [k]: e.target.value } });
 
-  const enquiry = enquiries.data?.find((e) => String(e.id) === enquiryId);
+  const enquiry = singleEnquiry.data;
   const course = courses.data?.find((c) => c.code === form.courseCode);
 
   useEffect(() => {
@@ -64,15 +77,34 @@ export default function EnrolPage() {
   if (!enquiryId) {
     return (
       <Page title="Enrol a learner" subtitle="Pick the enquiry to enrol.">
-        <Card>
+        <Card
+          title="Open enquiries"
+          actions={
+            <input
+              type="search"
+              placeholder="Search name or phone"
+              aria-label="Search open enquiries"
+              value={enqQ}
+              onChange={(e) => { setEnqQ(e.target.value); setEnqPage(1); }}
+            />
+          }
+        >
           <Loading state={enquiries}>
-            {(list) => (
-              <ul className="link-list">
-                {list.filter((e) => !['ENROLLED', 'LOST'].includes(e.stage)).map((e) => (
-                  <li key={e.id}><Link to={`/enrol/${e.id}`}>{e.full_name}</Link> <Badge>{label(e.stage)}</Badge></li>
-                ))}
-              </ul>
-            )}
+            {(res) => {
+              const list = res?.items ?? res ?? [];
+              return list.length ? (
+                <div className="stack">
+                  <ul className="link-list">
+                    {list.map((e) => (
+                      <li key={e.id}><Link to={`/enrol/${e.id}`}>{e.full_name}</Link> <span className="muted small">({e.phone})</span> <Badge>{label(e.stage)}</Badge></li>
+                    ))}
+                  </ul>
+                  {res?.total != null && <Pagination {...res} onPage={setEnqPage} />}
+                </div>
+              ) : (
+                <Empty>No open enquiries match.</Empty>
+              );
+            }}
           </Loading>
         </Card>
       </Page>

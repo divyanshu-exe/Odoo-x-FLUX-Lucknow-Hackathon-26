@@ -1,7 +1,7 @@
 import { inTransaction, pool, query, withTransaction } from '../../db.js';
 import { badRequest, conflict, notFound } from '../../errors.js';
 import { queueMessage, queueMessages } from '../../notify.js';
-import { queryPaginated } from '../../pagination.js';
+import { queryPaginated, paginateArray } from '../../pagination.js';
 import { getSchool, getSetting } from '../../settings.js';
 import { addDays, fmtTime, hourIST, istDateTime, todayIST } from '../../time.js';
 import { bookedText, cancelledBySchoolText, movedText, reminderText } from './messages.js';
@@ -550,7 +550,7 @@ export async function availability({ learnerId, date, pickup, vehicleKind, instr
   };
 }
 
-export async function timetable(date, { vehicleKind = null, q = null } = {}) {
+export async function timetable(date, { vehicleKind = null, q = null, view = 'instructors', page, pageSize } = {}) {
   const dayStart = istDateTime(date, '06:00');
   const dayEnd = istDateTime(date, '20:00');
   const search = q?.trim() || null;
@@ -597,13 +597,32 @@ export async function timetable(date, { vehicleKind = null, q = null } = {}) {
     ),
     query('SELECT sunrise, sunset FROM daylight WHERE on_date = $1', [date]),
   ]);
+
+  const totalBooked = lessons.rows.filter((l) => l.status === 'BOOKED').length;
+  if (!page) {
+    return {
+      date, dayStart, dayEnd, totalBooked,
+      instructors: instructors.rows,
+      vehicles: vehicles.rows,
+      lessons: lessons.rows,
+      blocks: blocks.rows,
+      daylight: day.rows[0] ?? null,
+    };
+  }
+
+  const pagedRows = paginateArray(view === 'vehicles' ? vehicles.rows : instructors.rows, page, pageSize ?? 20);
+  const shownIds = new Set(pagedRows.items.map((r) => r.id));
+  const idKey = view === 'vehicles' ? 'vehicle_id' : 'instructor_id';
+  const holdKind = view === 'vehicles' ? 'VEHICLE' : 'INSTRUCTOR';
+
   return {
-    date, dayStart, dayEnd,
-    instructors: instructors.rows,
-    vehicles: vehicles.rows,
-    lessons: lessons.rows,
-    blocks: blocks.rows,
+    date, dayStart, dayEnd, totalBooked,
+    instructors: view === 'instructors' ? pagedRows.items : instructors.rows,
+    vehicles: view === 'vehicles' ? pagedRows.items : vehicles.rows,
+    lessons: lessons.rows.filter((l) => shownIds.has(l[idKey])),
+    blocks: blocks.rows.filter((b) => b.kind === holdKind && shownIds.has(b.ref_id)),
     daylight: day.rows[0] ?? null,
+    pagination: { page: pagedRows.page, pageSize: pagedRows.pageSize, total: pagedRows.total, totalPages: pagedRows.totalPages },
   };
 }
 

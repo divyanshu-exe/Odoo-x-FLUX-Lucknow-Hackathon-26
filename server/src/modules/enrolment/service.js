@@ -107,6 +107,23 @@ export async function listEnquiries({ status, stageGroup, overdueOnly, source, v
   });
 }
 
+export async function getEnquiry(enquiryId) {
+  const { rows } = await query(
+    `SELECT e.*, p.full_name, p.phone,
+            CASE WHEN e.status = 'TRIAL_BOOKED' AND t.status = 'DONE' THEN 'TRIAL_DONE' ELSE e.status END AS stage
+     FROM enquiry e
+     JOIN person p ON p.id = e.person_id
+     LEFT JOIN LATERAL (
+       SELECT l.status FROM learner ln JOIN lesson l ON l.learner_id = ln.id AND l.kind = 'TRIAL'
+       WHERE ln.person_id = e.person_id ORDER BY l.starts_at DESC LIMIT 1
+     ) t ON true
+     WHERE e.id = $1`,
+    [enquiryId]
+  );
+  if (!rows.length) throw notFound('Enquiry');
+  return rows[0];
+}
+
 export async function updateEnquiry(enquiryId, input) {
   const { rows } = await query(
     `UPDATE enquiry SET
@@ -274,29 +291,40 @@ export async function learnerProfile(learnerId) {
 }
 
 // Everything that happened with this learner, newest first.
-export async function learnerHistory(learnerId) {
-  const { rows } = await query(
-    `SELECT 'ENQUIRY' AS type, e.created_at AS at, 'Enquiry via ' || lower(replace(e.source, '_', ' ')) AS text
-       FROM enquiry e JOIN learner ln ON ln.person_id = e.person_id WHERE ln.id = $1
-     UNION ALL
-     SELECT 'ENROLLED', en.created_at, 'Enrolled in ' || c.name
-       FROM enrollment en JOIN course c ON c.id = en.course_id WHERE en.learner_id = $1
-     UNION ALL
-     SELECT 'LESSON', l.starts_at,
-            initcap(replace(lower(l.kind), '_', ' ')) || ' lesson ' || replace(lower(l.status), '_', ' ') || ' with ' || ip.full_name || ' (' || v.code || ')'
-       FROM lesson l JOIN instructor i ON i.id = l.instructor_id JOIN person ip ON ip.id = i.person_id JOIN vehicle v ON v.id = l.vehicle_id
-       WHERE l.learner_id = $1
-     UNION ALL
-     SELECT 'INVOICE', i.issued_at, 'Invoice ' || i.number || ' for ₹' || to_char(i.total_paise / 100.0, 'FM99,99,990.00')
-       FROM invoice i WHERE i.learner_id = $1
-     UNION ALL
-     SELECT 'PAYMENT', p.received_at, '₹' || to_char(p.amount_paise / 100.0, 'FM99,99,990.00') || ' paid by ' || p.mode
-       FROM payment p WHERE p.learner_id = $1
-     ORDER BY at DESC
-     LIMIT 100`,
-    [learnerId]
-  );
-  return rows;
+export async function learnerHistory(learnerId, { type = null, page, pageSize } = {}) {
+  const unionSql = `
+    SELECT * FROM (
+      SELECT 'ENQUIRY' AS type, e.created_at AS at, 'Enquiry via ' || lower(replace(e.source, '_', ' ')) AS text
+        FROM enquiry e JOIN learner ln ON ln.person_id = e.person_id WHERE ln.id = $1
+      UNION ALL
+      SELECT 'ENROLLED', en.created_at, 'Enrolled in ' || c.name
+        FROM enrollment en JOIN course c ON c.id = en.course_id WHERE en.learner_id = $1
+      UNION ALL
+      SELECT 'LESSON', l.starts_at,
+             initcap(replace(lower(l.kind), '_', ' ')) || ' lesson ' || replace(lower(l.status), '_', ' ') || ' with ' || ip.full_name || ' (' || v.code || ')'
+        FROM lesson l JOIN instructor i ON i.id = l.instructor_id JOIN person ip ON ip.id = i.person_id JOIN vehicle v ON v.id = l.vehicle_id
+        WHERE l.learner_id = $1
+      UNION ALL
+      SELECT 'INVOICE', i.issued_at, 'Invoice ' || i.number || ' for ₹' || to_char(i.total_paise / 100.0, 'FM99,99,990.00')
+        FROM invoice i WHERE i.learner_id = $1
+      UNION ALL
+      SELECT 'PAYMENT', p.received_at, '₹' || to_char(p.amount_paise / 100.0, 'FM99,99,990.00') || ' paid by ' || p.mode
+        FROM payment p WHERE p.learner_id = $1
+    ) _hist
+    WHERE ($2::text IS NULL OR type = $2)
+  `;
+  if (!page) {
+    const { rows } = await query(`${unionSql} ORDER BY at DESC LIMIT 100`, [learnerId, type]);
+    return rows;
+  }
+  return queryPaginated({
+    selectSql: 'SELECT type, at, text',
+    fromWhereSql: `FROM (${unionSql}) _h`,
+    orderSql: 'ORDER BY at DESC',
+    params: [learnerId, type],
+    page,
+    pageSize: pageSize ?? 15,
+  });
 }
 
 export async function listCourses() {

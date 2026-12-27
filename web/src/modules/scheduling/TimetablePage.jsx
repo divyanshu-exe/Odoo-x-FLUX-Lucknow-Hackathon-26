@@ -4,7 +4,7 @@ import { useAuth } from '../../auth.jsx';
 import { HOUR, MINUTE, addDays, date as fmtDate, istMs, label, time, todayIST } from '../../format.js';
 import Gantt from '../../gantt.jsx';
 import Icon from '../../icons.jsx';
-import { Alert, Badge, Button, Card, Loading, Page, useAsync, useDebouncedValue } from '../../ui.jsx';
+import { Alert, Badge, Button, Card, Loading, Page, Pagination, useAsync, useDebouncedValue } from '../../ui.jsx';
 import './scheduling.css';
 
 const KINDS = ['PRACTICAL', 'EXTRA', 'TRIAL', 'REFRESHER', 'TEST_DAY'];
@@ -29,19 +29,26 @@ export default function TimetablePage() {
   const [view, setView] = useState('instructors');
   const [vehicleKind, setVehicleKind] = useState('');
   const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
   const search = useDebouncedValue(q).trim();
   const [zoom, setZoom] = useState('fit');
   const [selected, setSelected] = useState(null);
   const [notice, setNotice] = useState(null);
   const board = useAsync(
-    (signal) => api.get('/timetable', { date, vehicleKind: vehicleKind || undefined, q: search || undefined }, { signal }),
-    [date, vehicleKind, search]
+    (signal) =>
+      api.get(
+        '/timetable',
+        { date, vehicleKind: vehicleKind || undefined, q: search || undefined, view, page, pageSize: 20 },
+        { signal }
+      ),
+    [date, vehicleKind, search, view, page]
   );
   const { reload } = board;
 
   const goTo = (day) => {
     if (!day) return; // cleared date input
     setDate(day);
+    setPage(1);
     setSelected(null);
   };
 
@@ -99,15 +106,15 @@ export default function TimetablePage() {
             placeholder={view === 'instructors' ? 'Filter instructor' : 'Filter vehicle'}
             aria-label="Filter timetable"
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => { setQ(e.target.value); setPage(1); }}
             style={{ width: 160 }}
           />
-          <select value={vehicleKind} onChange={(e) => setVehicleKind(e.target.value)} aria-label="Filter by vehicle kind">
+          <select value={vehicleKind} onChange={(e) => { setVehicleKind(e.target.value); setPage(1); }} aria-label="Filter by vehicle kind">
             <option value="">All vehicles</option>
             <option value="CAR">Car</option>
             <option value="SCOOTER">Scooter</option>
           </select>
-          <select value={view} onChange={(e) => setView(e.target.value)} aria-label="Rows">
+          <select value={view} onChange={(e) => { setView(e.target.value); setPage(1); }} aria-label="Rows">
             <option value="instructors">By instructor</option>
             <option value="vehicles">By vehicle</option>
           </select>
@@ -118,7 +125,7 @@ export default function TimetablePage() {
       <Loading state={board}>
         {(b) => (
           <Card
-            title={`${chart.stats.booked} booked lessons`}
+            title={`${b.totalBooked ?? chart.stats.booked} booked lessons`}
             actions={
               <div className="row">
                 <span className="muted small">
@@ -158,6 +165,7 @@ export default function TimetablePage() {
                 empty={<p className="gantt-empty muted">Nothing to show.</p>}
               />
             </div>
+            {b.pagination && <Pagination {...b.pagination} onPage={setPage} />}
           </Card>
         )}
       </Loading>
