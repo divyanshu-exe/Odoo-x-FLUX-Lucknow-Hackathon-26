@@ -30,6 +30,8 @@ docker compose up -d
 # 2. Install and load demo data
 npm run setup
 cp server/.env.example server/.env
+#    then set TOKEN_SECRET in server/.env (the API refuses to start without one):
+node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 npm run db:reset          # drops everything, applies migrations, loads demo data
 
 # 3. Start (two terminals)
@@ -64,6 +66,8 @@ server/
   db/migrations/030_progress_licence    C: skills, ratings, question bank, mock tests, licence cases + guard trigger
   db/migrations/040_fleet_dashboard     D: vehicle papers, services, fuel, checks, incidents, trips, fines
   db/migrations/060_performance.sql     shared: lookup indexes, per-learner balance views
+  db/migrations/070_sessions.sql        shared: sign-out and password changes end sessions
+  test/security.test.js                 security regression tests (npm run test:security)
   src/modules/scheduling   A    src/modules/enrolment   B
   src/modules/progress     C    src/modules/fleet       D
 web/src/modules/<same names>    the pages for each module (each page is its own lazy-loaded chunk)
@@ -86,6 +90,17 @@ A page a module adds appears in every portal whose role has its permission: in t
 - **Money in paise**, GST 9% + 9% on school fees, government fees shown separately and not taxed, invoice numbers consecutive per financial year (`FG/26-27/000001`).
 - **Outbox for messages.** SMS are queued in the same transaction as the booking and sent by a worker (httpSMS) or by one click on WhatsApp.
 - **Validation in three layers:** React forms, zod on every API route, CHECK/UNIQUE/EXCLUDE constraints in PostgreSQL.
+
+## Security
+
+- **Sign-in tokens** are HMAC-signed with `TOKEN_SECRET`. The API refuses to start if it is missing, shorter than 32 characters or the example value. Signing out ends that session; changing or resetting a password ends every session of that account.
+- **Brute force:** 8 wrong passwords lock that account for 15 minutes from the network they came from, so a guesser cannot lock the real user out elsewhere. On top of that come 100 failures per account per hour, and 50 per network per 15 minutes (accounts that already signed in from that network are not blocked). Activating a learner account allows 5 wrong dates of birth per phone number and network per hour. Unknown usernames take as long to reject as wrong passwords.
+- **Who sees what:** every route checks the role's permissions; learners only reach their own records and instructors only their own lessons and trips.
+- **Webhooks** (httpSMS) are off until `WEBHOOK_KEY` is set and must send it as `?key=` or an `X-Webhook-Key` header.
+- **Headers:** a strict Content-Security-Policy on the web app, no framing, no referrer (share links carry their token), and `no-store` on API answers.
+- **Tests:** `TEST_DATABASE_URL=postgres://… npm run test:security --prefix server` wipes and seeds that database, then checks all of the above. Never point it at the real database.
+
+Before the app goes beyond a demo laptop: serve it over HTTPS, set `TRUST_PROXY` if a reverse proxy sits in front, and change the demo accounts' passwords (they are public in this repository and on the sign-in page).
 
 ## Contributors
 

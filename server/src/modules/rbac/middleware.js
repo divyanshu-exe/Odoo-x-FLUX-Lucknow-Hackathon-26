@@ -16,19 +16,23 @@ export async function recordAudit({ userId = null, actorRole = null, action, tar
   }
 }
 
-export async function loadUserWithPermissions(userId) {
+// session: the verified sign-in token's payload. The user is returned only if
+// that session is still open: not signed out, and no password change since.
+export async function loadUserWithPermissions(userId, session = null) {
   const { rows } = await query(
     `SELECT u.id, u.username, u.full_name, u.phone, u.email, u.role,
-            u.instructor_id, u.learner_id, u.is_active, u.last_login_at,
+            u.instructor_id, u.learner_id, u.is_active, u.last_login_at, u.session_version,
+            EXISTS (SELECT 1 FROM revoked_token t WHERE t.jti = $2) AS revoked,
             coalesce(array_agg(rp.permission ORDER BY rp.permission) FILTER (WHERE rp.permission IS NOT NULL), '{}') AS permissions
      FROM app_user u
      LEFT JOIN rbac_role_permission rp ON rp.role = u.role
      WHERE u.id = $1
      GROUP BY u.id`,
-    [userId]
+    [userId, session?.jti ?? null]
   );
   const u = rows[0];
   if (!u || !u.is_active) return null;
+  if (session && (u.revoked || session.sv !== u.session_version)) return null;
   return {
     id: u.id,
     username: u.username,
@@ -51,10 +55,13 @@ export async function attachUser(req, _res, next) {
   if (!token) return next();
 
   const payload = verifyToken(token);
-  if (!payload || payload.s !== 'auth' || !payload.uid) return next();
+  if (!payload || payload.s !== 'auth' || !payload.uid || !payload.jti) return next();
 
-  const user = await loadUserWithPermissions(payload.uid);
-  if (user) req.user = user;
+  const user = await loadUserWithPermissions(payload.uid, payload);
+  if (user) {
+    req.user = user;
+    req.auth = payload;
+  }
   next();
 }
 

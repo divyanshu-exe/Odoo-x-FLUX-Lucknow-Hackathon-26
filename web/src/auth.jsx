@@ -79,10 +79,13 @@ export function AuthProvider({ children }) {
     return res.user;
   }, []);
 
-  const changePassword = useCallback(
-    (currentPassword, newPassword) => api.post('/auth/change-password', { currentPassword, newPassword }),
-    []
-  );
+  // The server ends every session of this account on a password change and
+  // sends a fresh token for this one.
+  const changePassword = useCallback(async (currentPassword, newPassword) => {
+    const res = await api.post('/auth/change-password', { currentPassword, newPassword });
+    if (res.token) setAuthToken(res.token);
+    return res;
+  }, []);
 
   const logout = useCallback(async () => {
     try {

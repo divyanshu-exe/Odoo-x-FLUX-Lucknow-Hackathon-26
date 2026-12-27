@@ -1,7 +1,9 @@
 import { Router } from 'express';
-import { HttpError, registerConstraintMessages } from '../../errors.js';
+import { query } from '../../db.js';
+import { HttpError, forbidden, notFound, registerConstraintMessages } from '../../errors.js';
 import { signToken, verifyToken } from '../../tokens.js';
 import { id, isoDate, isoDateTime, paise, z } from '../../validate.js';
+import { requireWebhookKey } from '../../webhooks.js';
 import { requirePermission } from '../rbac/middleware.js';
 import { dashboard } from './dashboard.js';
 import * as fines from './fines.js';
@@ -16,6 +18,13 @@ registerConstraintMessages({
 
 const router = Router();
 const vehicleId = (req) => id.parse(req.params.id);
+
+// Instructors log checks and trips under their own name only. A login whose
+// instructor profile was unlinked cannot log anything.
+function ownInstructorId(user) {
+  if (!user.instructorId) throw forbidden('Your sign-in is not linked to an instructor profile. Ask the owner to link it in Users & Access.');
+  return user.instructorId;
+}
 
 // ---------------------------------------------------------------- fleet
 
@@ -35,9 +44,7 @@ router.post('/fleet/vehicles/:id/daily-check', requirePermission('fleet:check'),
       includeTomorrow: z.boolean().default(false),
     })
     .parse(req.body);
-  if (req.user.role === 'INSTRUCTOR' && req.user.instructorId) {
-    input.instructorId = req.user.instructorId;
-  }
+  if (req.user.role === 'INSTRUCTOR') input.instructorId = ownInstructorId(req.user);
   res.status(201).json(await fleet.dailyCheck(vehicleId(req), input));
 });
 
@@ -90,13 +97,22 @@ router.post('/fleet/vehicles/:id/services', requirePermission('fleet:manage'), a
 
 router.post('/fleet/vehicles/:id/trips', requirePermission('fleet:check'), async (req, res) => {
   const input = z.object({ instructorId: id, purpose: z.enum(['GARAGE', 'FUEL', 'TEST_DAY', 'OTHER']) }).parse(req.body);
-  if (req.user.role === 'INSTRUCTOR' && req.user.instructorId) {
-    input.instructorId = req.user.instructorId;
-  }
+  if (req.user.role === 'INSTRUCTOR') input.instructorId = ownInstructorId(req.user);
   res.status(201).json(await fleet.startTrip(vehicleId(req), input));
 });
 
-router.post('/fleet/trips/:id/return', requirePermission('fleet:check'), async (req, res) => res.json(await fleet.endTrip(id.parse(req.params.id))));
+router.post('/fleet/trips/:id/return', requirePermission('fleet:check'), async (req, res) => {
+  const usageId = id.parse(req.params.id);
+  if (req.user.role === 'INSTRUCTOR') {
+    const { rows } = await query(
+      'SELECT i.id AS instructor_id FROM vehicle_usage u LEFT JOIN instructor i ON i.person_id = u.driver_person_id WHERE u.id = $1',
+      [usageId]
+    );
+    if (!rows.length) throw notFound('Trip');
+    if (rows[0].instructor_id !== ownInstructorId(req.user)) throw forbidden('Instructors can only return their own trips.');
+  }
+  res.json(await fleet.endTrip(usageId));
+});
 
 router.post('/fleet/papers/check', requirePermission('fleet:manage'), async (req, res) => res.json({ changed: await fleet.enforcePapers() }));
 
@@ -125,9 +141,8 @@ router.post('/fines', requirePermission('fines:manage'), async (req, res) => {
 });
 
 // httpSMS forwards SMS received on the school's phone; challan messages become fines.
-router.post('/webhooks/httpsms/sms', async (req, res) => {
-  if (process.env.WEBHOOK_KEY && req.query.key !== process.env.WEBHOOK_KEY) throw new HttpError(401, 'Bad webhook key');
-  const event = z.object({ type: z.string(), data: z.object({ content: z.string() }).passthrough() }).parse(req.body);
+router.post('/webhooks/httpsms/sms', requireWebhookKey, async (req, res) => {
+  const event = z.object({ type: z.string().max(100), data: z.object({ content: z.string().max(2000) }).passthrough() }).parse(req.body);
   if (!/challan/i.test(event.data.content)) return res.json({ ignored: true });
   const parsed = fines.parseChallanSms(event.data.content);
   res.status(201).json(await fines.addFine({ ...parsed, source: 'SMS', rawText: event.data.content }));

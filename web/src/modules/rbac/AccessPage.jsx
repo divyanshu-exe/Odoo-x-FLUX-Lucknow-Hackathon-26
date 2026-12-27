@@ -119,7 +119,7 @@ function CreateUserForm({ entities, onCreated }) {
             </select>
           </Field>
           <Field label="Password" error={create.fields.password}>
-            <input type="password" value={form.password} onChange={set('password')} placeholder="Min 6 characters" autoComplete="new-password" />
+            <input type="password" value={form.password} onChange={set('password')} placeholder="Min 8 characters" autoComplete="new-password" />
           </Field>
           <Field label="Phone (optional)" error={create.fields.phone}>
             <input value={form.phone} onChange={set('phone')} placeholder="10-digit mobile" inputMode="tel" autoComplete="off" />
@@ -158,7 +158,7 @@ function CreateUserForm({ entities, onCreated }) {
 
 const UsersTable = memo(function UsersTable({ list, currentUserId, onUpdate }) {
   function resetPassword(u) {
-    const password = window.prompt(`New password for ${u.username} (min 6 characters):`);
+    const password = window.prompt(`New password for ${u.username} (min 8 characters):`);
     if (password) onUpdate(u, { password });
   }
   return (

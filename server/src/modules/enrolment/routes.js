@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { query } from '../../db.js';
-import { forbidden, HttpError, notFound, registerConstraintMessages } from '../../errors.js';
+import { forbidden, notFound, registerConstraintMessages } from '../../errors.js';
 import { id, isoDate, isoDateTime, paise, personName, phone, queryBool, z } from '../../validate.js';
+import { requireWebhookKey } from '../../webhooks.js';
 import { requireAuth, requirePermission, requireSelfLearnerOrPermission } from '../rbac/middleware.js';
 import * as billing from './billing.js';
 import * as svc from './service.js';
@@ -148,10 +149,9 @@ router.post('/billing/run', requirePermission('billing:write'), async (req, res)
 // ---------------------------------------------------------------- httpSMS webhook
 
 // An Android phone running httpSMS posts here when someone gives a missed call.
-router.post('/webhooks/httpsms/missed-call', async (req, res) => {
-  if (process.env.WEBHOOK_KEY && req.query.key !== process.env.WEBHOOK_KEY) throw new HttpError(401, 'Bad webhook key');
+router.post('/webhooks/httpsms/missed-call', requireWebhookKey, async (req, res) => {
   const event = z
-    .object({ type: z.string(), data: z.object({ contact: z.string() }).passthrough() })
+    .object({ type: z.string().max(100), data: z.object({ contact: z.string().max(20) }).passthrough() })
     .parse(req.body);
   if (event.type !== 'message.call.missed') return res.json({ ignored: true });
   const caller = phone.parse(event.data.contact);

@@ -1,10 +1,43 @@
+import crypto from 'node:crypto';
 import { query, withTransaction } from '../../db.js';
 import { badRequest, conflict, forbidden, notFound, unauthorized } from '../../errors.js';
+import { failureCounter, failureLimit, networkKey } from '../../rateLimit.js';
 import { signToken } from '../../tokens.js';
 import { loadUserWithPermissions, recordAudit, ROLES } from './middleware.js';
-import { hashPassword, verifyPassword } from './password.js';
+import { hashForUnknownAccount, hashPassword, verifyPassword } from './password.js';
 
 const AUTH_TTL_SECONDS = 7 * 24 * 3600;
+
+// Brute-force limits. Only failures count.
+// - The tight limit is per account AND network: someone guessing your password
+//   only locks themselves out, not you on your own phone or desk.
+// - A much higher per-account limit stops guessing spread over many networks.
+// - A per-network limit stops one network from trying password after password
+//   on many accounts. Accounts that already signed in from that network are
+//   exempt, so one person on the school Wi-Fi cannot lock everyone else out.
+const MINUTE = 60_000;
+const inMinutes = (m) => `${m} minute${m === 1 ? '' : 's'}`;
+const tooMany = (what) => (m) => `Too many ${what}. Try again in ${inMinutes(m)}.`;
+const signIn = {
+  pair: failureLimit(8, 15 * MINUTE, tooMany('wrong passwords for this account')),
+  account: failureLimit(100, 60 * MINUTE, tooMany('wrong passwords for this account')),
+  network: failureLimit(50, 15 * MINUTE, tooMany('failed sign-ins from this network')),
+};
+const knownNetworks = failureCounter(30 * 24 * 60 * MINUTE); // account|network pairs that signed in
+// Phone + date of birth is all it takes to claim a learner's account, so few tries.
+const activation = {
+  pair: failureLimit(5, 60 * MINUTE, tooMany('attempts for this phone number')),
+  phone: failureLimit(20, 60 * MINUTE, tooMany('attempts for this phone number')),
+  network: failureLimit(30, 60 * MINUTE, tooMany('attempts from this network')),
+};
+const passwordChange = {
+  pair: failureLimit(5, 15 * MINUTE, tooMany('wrong current passwords')),
+  user: failureLimit(20, 60 * MINUTE, tooMany('wrong current passwords')),
+};
+
+// A sign-in token. sv ends it when the password changes, jti lets sign-out end just this one.
+const sessionToken = (user, sessionVersion) =>
+  signToken({ s: 'auth', uid: user.id, role: user.role, sv: sessionVersion, jti: crypto.randomUUID() }, AUTH_TTL_SECONDS);
 const ROLE_NAMES = {
   OWNER: 'Owner',
   STAFF: 'Front Desk Staff',
@@ -36,19 +69,32 @@ export const ALL_PERMISSIONS = [
 ];
 
 export async function login({ identifier, password, expectedRole = null, ip }) {
+  const net = networkKey(ip);
   const normalized = identifier.trim().toLowerCase();
   const { rows } = await query(
-    `SELECT id, password_hash, is_active, role
+    `SELECT id, password_hash, is_active, role, session_version
      FROM app_user
      WHERE lower(username) = $1 OR phone = $2 OR lower(email) = $1
      LIMIT 1`,
     [normalized, identifier.trim()]
   );
   const account = rows[0];
-  if (!account || !verifyPassword(password, account.password_hash)) {
+  // One set of counters per account, whether it is named by username, phone or email.
+  const accountKey = account ? `user:${account.id}` : `name:${normalized}`;
+  const pairKey = `${accountKey}|${net}`;
+  signIn.pair.check(pairKey);
+  signIn.account.check(accountKey);
+  if (!knownNetworks.count(pairKey)) signIn.network.check(net);
+  const passwordOk = await verifyPassword(password, account?.password_hash ?? (await hashForUnknownAccount()));
+  if (!account || !passwordOk) {
+    signIn.pair.fail(pairKey);
+    signIn.account.fail(accountKey);
+    signIn.network.fail(net);
     await recordAudit({ action: 'LOGIN_FAILED', target: normalized, allowed: false, ip });
     throw unauthorized('Invalid username/phone or password.');
   }
+  signIn.pair.clear(pairKey);
+  knownNetworks.add(pairKey);
   if (!account.is_active) {
     await recordAudit({ userId: account.id, actorRole: account.role, action: 'LOGIN_DISABLED', target: normalized, allowed: false, ip });
     throw unauthorized('This account is disabled. Contact the school owner.');
@@ -70,12 +116,17 @@ export async function login({ identifier, password, expectedRole = null, ip }) {
 
   await query('UPDATE app_user SET last_login_at = now() WHERE id = $1', [account.id]);
   const user = await loadUserWithPermissions(account.id);
-  const token = signToken({ s: 'auth', uid: user.id, role: user.role }, AUTH_TTL_SECONDS);
+  const token = sessionToken(user, account.session_version);
   await recordAudit({ userId: user.id, actorRole: user.role, action: 'LOGIN', target: user.username, allowed: true, ip });
   return { token, user };
 }
 
 export async function activateLearner({ phone, dob, username, password, ip }) {
+  const net = networkKey(ip);
+  const pairKey = `${phone}|${net}`;
+  activation.pair.check(pairKey);
+  activation.phone.check(phone);
+  activation.network.check(net);
   const { rows: found } = await query(
     `SELECT ln.id AS learner_id, p.full_name, p.phone
      FROM learner ln
@@ -86,9 +137,13 @@ export async function activateLearner({ phone, dob, username, password, ip }) {
   );
   const learner = found[0];
   if (!learner) {
+    activation.pair.fail(pairKey);
+    activation.phone.fail(phone);
+    activation.network.fail(net);
     await recordAudit({ action: 'LEARNER_ACTIVATE_FAILED', target: phone, allowed: false, ip });
     throw badRequest('No enrolled learner matches that phone number and date of birth.');
   }
+  activation.pair.clear(pairKey);
 
   const existing = await query('SELECT id FROM app_user WHERE learner_id = $1', [learner.learner_id]);
   if (existing.rows.length) {
@@ -98,11 +153,11 @@ export async function activateLearner({ phone, dob, username, password, ip }) {
   const { rows } = await query(
     `INSERT INTO app_user (username, full_name, phone, password_hash, role, learner_id)
      VALUES ($1, $2, $3, $4, 'LEARNER', $5)
-     RETURNING id`,
-    [username.toLowerCase(), learner.full_name, learner.phone, hashPassword(password), learner.learner_id]
+     RETURNING id, session_version`,
+    [username.toLowerCase(), learner.full_name, learner.phone, await hashPassword(password), learner.learner_id]
   );
   const user = await loadUserWithPermissions(rows[0].id);
-  const token = signToken({ s: 'auth', uid: user.id, role: user.role }, AUTH_TTL_SECONDS);
+  const token = sessionToken(user, rows[0].session_version);
   await recordAudit({
     userId: user.id,
     actorRole: user.role,
@@ -114,13 +169,25 @@ export async function activateLearner({ phone, dob, username, password, ip }) {
   return { token, user };
 }
 
+// Also ends every other session of this user (a stolen token stops working)
+// and returns a fresh token, so the person changing it stays signed in here.
 export async function changePassword(actor, { currentPassword, newPassword, ip }) {
+  const userKey = `user:${actor.id}`;
+  const pairKey = `${userKey}|${networkKey(ip)}`;
+  passwordChange.pair.check(pairKey);
+  passwordChange.user.check(userKey);
   const { rows } = await query('SELECT id, password_hash FROM app_user WHERE id = $1', [actor.id]);
   const account = rows[0];
-  if (!account || !verifyPassword(currentPassword, account.password_hash)) {
+  if (!account || !(await verifyPassword(currentPassword, account.password_hash))) {
+    passwordChange.pair.fail(pairKey);
+    passwordChange.user.fail(userKey);
     throw unauthorized('Current password is incorrect.');
   }
-  await query('UPDATE app_user SET password_hash = $2 WHERE id = $1', [actor.id, hashPassword(newPassword)]);
+  passwordChange.pair.clear(pairKey);
+  const { rows: updated } = await query(
+    'UPDATE app_user SET password_hash = $2, session_version = session_version + 1 WHERE id = $1 RETURNING session_version',
+    [actor.id, await hashPassword(newPassword)]
+  );
   await recordAudit({
     userId: actor.id,
     actorRole: actor.role,
@@ -129,7 +196,21 @@ export async function changePassword(actor, { currentPassword, newPassword, ip }
     allowed: true,
     ip,
   });
-  return { ok: true };
+  return { ok: true, token: sessionToken(actor, updated[0].session_version) };
+}
+
+// Sign-out: this token stops working now instead of when it expires.
+export async function endSession(session) {
+  await query(
+    'INSERT INTO revoked_token (jti, expires_at) VALUES ($1, to_timestamp($2)) ON CONFLICT (jti) DO NOTHING',
+    [session.jti, session.exp]
+  );
+}
+
+// Expired tokens fail on their own, so their sign-out records can go.
+export async function purgeRevokedTokens() {
+  const { rowCount } = await query('DELETE FROM revoked_token WHERE expires_at < now()');
+  return rowCount;
 }
 
 export async function listUsers() {
@@ -182,7 +263,7 @@ export async function createUser(actor, input, ip) {
       input.fullName,
       input.phone ?? null,
       input.email?.toLowerCase() ?? null,
-      hashPassword(input.password),
+      await hashPassword(input.password),
       input.role,
       instructorId,
       learnerId,
@@ -216,13 +297,15 @@ export async function updateUser(actor, userId, input, ip) {
   if (nextRole === 'INSTRUCTOR' && !nextInstructorId) throw badRequest('Link an instructor profile for INSTRUCTOR accounts.');
   if (nextRole === 'LEARNER' && !nextLearnerId) throw badRequest('Link a learner profile for LEARNER accounts.');
 
+  // A new password from the owner also ends the user's open sessions.
   const { rows } = await query(
     `UPDATE app_user
      SET role = $2,
          is_active = $3,
          instructor_id = $4,
          learner_id = $5,
-         password_hash = COALESCE($6, password_hash)
+         password_hash = COALESCE($6, password_hash),
+         session_version = session_version + CASE WHEN $6::text IS NULL THEN 0 ELSE 1 END
      WHERE id = $1
      RETURNING id, username, full_name, phone, email, role, instructor_id, learner_id, is_active, last_login_at`,
     [
@@ -231,7 +314,7 @@ export async function updateUser(actor, userId, input, ip) {
       input.isActive ?? target.is_active,
       nextInstructorId,
       nextLearnerId,
-      input.password ? hashPassword(input.password) : null,
+      input.password ? await hashPassword(input.password) : null,
     ]
   );
 

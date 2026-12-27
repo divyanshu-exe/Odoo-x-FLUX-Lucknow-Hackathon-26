@@ -9,7 +9,8 @@
     "dev": "node --watch src/index.js",
     "start": "node src/index.js",
     "db:migrate": "node db/migrate.js",
-    "db:reset": "node db/migrate.js --reset"
+    "db:reset": "node db/migrate.js --reset",
+    "test:security": "node --test test/security.test.js"
   },
   "dependencies": {
     "dotenv": "^16.4.7",

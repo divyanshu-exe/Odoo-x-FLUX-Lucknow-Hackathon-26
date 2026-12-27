@@ -91,7 +91,7 @@ export async function seed(db) {
       `INSERT INTO app_user (username, full_name, phone, email, password_hash, role, instructor_id, learner_id)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        ON CONFLICT (username) DO NOTHING`,
-      [u.username, u.fullName, u.phone, u.email, hashPassword(u.password), u.role, u.instructorId, u.learnerId]
+      [u.username, u.fullName, u.phone, u.email, await hashPassword(u.password), u.role, u.instructorId, u.learnerId]
     );
   }
 }

@@ -16,6 +16,14 @@ export const phone = z
   .transform((s) => s.replace(/[\s-]/g, '').replace(/^(\+91|91(?=\d{10}$)|0(?=\d{10}$))/, ''))
   .refine((s) => /^[6-9]\d{9}$/.test(s), 'Enter a valid 10-digit Indian mobile number');
 
+export const newPassword = z.string().min(8, 'At least 8 characters').max(120, 'At most 120 characters');
+
+// zod 3 keeps checking every element of an array after .max() has already
+// failed, collecting one error per element: a big array of junk costs a lot of
+// memory and a huge reply. This checks the length first and only then the items.
+export const boundedArray = (item, max, { min = 0, minMessage } = {}) =>
+  z.array(z.unknown()).min(min, minMessage).max(max, `At most ${max} items`).pipe(z.array(item));
+
 // Query-string booleans arrive as text: "true"/"1" -> true.
 export const queryBool = z
   .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])

@@ -75,7 +75,7 @@ export default function AccountPage() {
                 type="password"
                 value={form.newPassword}
                 onChange={(e) => setForm({ ...form, newPassword: e.target.value })}
-                placeholder="Minimum 6 characters"
+                placeholder="At least 8 characters"
                 required
               />
             </Field>

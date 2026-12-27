@@ -13,6 +13,11 @@ export const unauthorized = (message = 'Please sign in to continue.') => new Htt
 export const forbidden = (message = 'You do not have permission to perform this action.') => new HttpError(403, message);
 export const notFound = (what) => new HttpError(404, `${what} not found`);
 export const conflict = (message, details) => new HttpError(409, message, details);
+export function tooManyRequests(message, retryAfterSeconds) {
+  const err = new HttpError(429, message);
+  err.retryAfter = retryAfterSeconds;
+  return err;
+}
 
 // Friendly text for named database constraints. Each module registers its own
 // messages, so nobody has to edit this shared file.
@@ -28,7 +33,11 @@ export function errorHandler(err, req, res, _next) {
     return res.status(400).json({ error: 'Please check the highlighted fields.', fields: err.flatten().fieldErrors });
   }
   if (err instanceof HttpError) {
+    if (err.retryAfter) res.set('Retry-After', String(err.retryAfter));
     return res.status(err.status).json({ error: err.message, details: err.details });
+  }
+  if (err.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'The request is too large.' });
   }
   if (err.type === 'entity.parse.failed') {
     return res.status(400).json({ error: 'The request body is not valid JSON.' });

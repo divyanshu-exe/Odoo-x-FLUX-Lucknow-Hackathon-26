@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { errorHandler } from './errors.js';
+import { securityHeaders, trustProxySetting } from './headers.js';
 import { attachUser } from './modules/rbac/middleware.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -11,7 +12,12 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 export async function createApp() {
   const app = express();
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '1mb' }));
+  app.set('trust proxy', trustProxySetting(process.env.TRUST_PROXY));
+  app.use(securityHeaders);
+  // Request bodies are small, except the enrolment form with its signature picture.
+  // A low limit elsewhere caps what one request can make the validator chew through.
+  app.use('/api/enrolments', express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '64kb' }));
   app.use('/api', attachUser);
 
   const loaded = [];

@@ -273,7 +273,7 @@ export default function LoginPage({ audience = 'student', onSwitchAudience, noti
                     type="password"
                     value={act.password}
                     onChange={(e) => setAct((a) => ({ ...a, password: e.target.value }))}
-                    placeholder="Minimum 6 characters"
+                    placeholder="At least 8 characters"
                     autoComplete="new-password"
                     required
                   />

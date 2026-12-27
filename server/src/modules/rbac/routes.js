@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { registerConstraintMessages } from '../../errors.js';
-import { id, isoDate, personName, phone, z } from '../../validate.js';
+import { boundedArray, id, isoDate, newPassword, personName, phone, z } from '../../validate.js';
 import { ROLES, recordAudit, requireAuth, requirePermission } from './middleware.js';
 import * as svc from './service.js';
 
@@ -34,7 +34,7 @@ router.post('/auth/activate-learner', async (req, res) => {
       phone,
       dob: isoDate,
       username: z.string().trim().toLowerCase().regex(/^[a-z0-9._-]{3,40}$/, '3–40 lowercase letters, digits, ., _ or -'),
-      password: z.string().min(6, 'Minimum 6 characters').max(120),
+      password: newPassword,
     })
     .parse(req.body);
   res.status(201).json(await svc.activateLearner({ ...input, ip: req.ip }));
@@ -44,13 +44,14 @@ router.post('/auth/change-password', requireAuth, async (req, res) => {
   const input = z
     .object({
       currentPassword: z.string().min(4, 'Enter your current password').max(120),
-      newPassword: z.string().min(6, 'Minimum 6 characters').max(120),
+      newPassword,
     })
     .parse(req.body);
   res.json(await svc.changePassword(req.user, { ...input, ip: req.ip }));
 });
 
 router.post('/auth/logout', requireAuth, async (req, res) => {
+  await svc.endSession(req.auth);
   await recordAudit({
     userId: req.user.id,
     actorRole: req.user.role,
@@ -83,7 +84,7 @@ router.post('/rbac/users', requirePermission('rbac:manage'), async (req, res) =>
       fullName: personName,
       phone: phone.optional(),
       email: z.string().trim().email('Enter a valid email').optional(),
-      password: z.string().min(6, 'Minimum 6 characters').max(120),
+      password: newPassword,
       role: z.enum(ROLES),
       instructorId: id.nullable().optional(),
       learnerId: id.nullable().optional(),
@@ -100,7 +101,7 @@ router.patch('/rbac/users/:id', requirePermission('rbac:manage'), async (req, re
       isActive: z.boolean().optional(),
       instructorId: id.nullable().optional(),
       learnerId: id.nullable().optional(),
-      password: z.string().min(6, 'Minimum 6 characters').max(120).optional(),
+      password: newPassword.optional(),
     })
     .parse(req.body);
   res.json(await svc.updateUser(req.user, userId, input, req.ip));
@@ -112,7 +113,7 @@ router.get('/rbac/roles', requirePermission('rbac:manage'), async (req, res) => 
 
 router.put('/rbac/roles/:role/permissions', requirePermission('rbac:manage'), async (req, res) => {
   const role = z.enum(ROLES).parse(req.params.role);
-  const { permissions } = z.object({ permissions: z.array(z.string().trim().min(3).max(60)) }).parse(req.body);
+  const { permissions } = z.object({ permissions: boundedArray(z.string().trim().min(3).max(60), 100) }).parse(req.body);
   res.json(await svc.setRolePermissions(req.user, role, permissions, req.ip));
 });
 
@@ -120,5 +121,7 @@ router.get('/rbac/audit', requirePermission('rbac:manage'), async (req, res) => 
   const { limit } = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) }).parse(req.query);
   res.json(await svc.listAuditLog(limit));
 });
+
+export const jobs = [{ name: 'revoked-token-cleanup', everyMinutes: 360, run: svc.purgeRevokedTokens }];
 
 export default router;

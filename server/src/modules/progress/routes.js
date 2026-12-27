@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { query } from '../../db.js';
 import { forbidden, notFound, registerConstraintMessages } from '../../errors.js';
 import { todayIST } from '../../time.js';
-import { id, isoDate, isoDateTime, z } from '../../validate.js';
+import { boundedArray, id, isoDate, isoDateTime, z } from '../../validate.js';
 import { requirePermission, requireSelfLearnerOrPermission } from '../rbac/middleware.js';
 import * as licence from './licence.js';
 import * as practice from './practice.js';
@@ -18,9 +18,22 @@ const router = Router();
 
 // ---------------------------------------------------------------- lesson ratings
 
+// Instructors may only open their own lessons, learners only lessons they took
+// (a rating sheet holds the learner's whole progress). Staff and the owner are
+// limited by their permissions alone. A login whose instructor or learner
+// profile was unlinked owns no lessons.
+async function assertOwnLesson(user, lessonId, action) {
+  if (user.role !== 'INSTRUCTOR' && user.role !== 'LEARNER') return;
+  const { rows } = await query('SELECT instructor_id, learner_id FROM lesson WHERE id = $1', [lessonId]);
+  if (!rows.length) throw notFound('Lesson');
+  const own = user.role === 'INSTRUCTOR' ? user.instructorId != null && rows[0].instructor_id === user.instructorId : user.learnerId != null && rows[0].learner_id === user.learnerId;
+  if (!own) throw forbidden(`You can only ${action} your own lessons.`);
+}
+
 router.get('/progress/instructor-day', requirePermission('progress:read'), async (req, res) => {
   const { instructorId, date } = z.object({ instructorId: id, date: isoDate.default(todayIST) }).parse(req.query);
-  if (req.user.role === 'INSTRUCTOR' && req.user.instructorId && instructorId !== req.user.instructorId) {
+  if (req.user.role === 'LEARNER') throw forbidden("Learners cannot view an instructor's lesson list.");
+  if (req.user.role === 'INSTRUCTOR' && instructorId !== req.user.instructorId) {
     throw forbidden('Instructors can only view their own lesson list.');
   }
   res.json(await progress.instructorDay(instructorId, date));
@@ -28,28 +41,16 @@ router.get('/progress/instructor-day', requirePermission('progress:read'), async
 
 router.get('/lessons/:id/rating-sheet', requirePermission('progress:read'), async (req, res) => {
   const lessonId = id.parse(req.params.id);
-  if (req.user.role === 'INSTRUCTOR' && req.user.instructorId) {
-    const { rows } = await query('SELECT instructor_id FROM lesson WHERE id = $1', [lessonId]);
-    if (!rows.length) throw notFound('Lesson');
-    if (rows[0].instructor_id !== req.user.instructorId) {
-      throw forbidden('Instructors can only open rating sheets for their own lessons.');
-    }
-  }
+  await assertOwnLesson(req.user, lessonId, 'open rating sheets for');
   res.json(await progress.ratingSheet(lessonId));
 });
 
 router.post('/lessons/:id/ratings', requirePermission('progress:rate'), async (req, res) => {
   const lessonId = id.parse(req.params.id);
-  if (req.user.role === 'INSTRUCTOR' && req.user.instructorId) {
-    const { rows } = await query('SELECT instructor_id FROM lesson WHERE id = $1', [lessonId]);
-    if (!rows.length) throw notFound('Lesson');
-    if (rows[0].instructor_id !== req.user.instructorId) {
-      throw forbidden('Instructors can only rate their own lessons.');
-    }
-  }
+  await assertOwnLesson(req.user, lessonId, 'rate');
   const input = z
     .object({
-      ratings: z.array(z.object({ skillId: id, rating: z.number().int().min(1).max(4) })).min(1, 'Rate at least one skill').max(25),
+      ratings: boundedArray(z.object({ skillId: id, rating: z.number().int().min(1).max(4) }), 25, { min: 1, minMessage: 'Rate at least one skill' }),
       note: z.string().trim().max(1000).optional(),
     })
     .parse(req.body);
@@ -88,9 +89,7 @@ router.post('/mock-tests/:id/submit', requirePermission('progress:practice'), as
   }
   const { answers } = z
     .object({
-      answers: z
-        .array(z.object({ questionId: id, chosenIdx: z.number().int().min(0).max(3).nullable() }))
-        .max(practice.QUESTIONS),
+      answers: boundedArray(z.object({ questionId: id, chosenIdx: z.number().int().min(0).max(3).nullable() }), practice.QUESTIONS),
     })
     .parse(req.body);
   res.json(await practice.submitMock(attemptId, answers));
@@ -132,7 +131,7 @@ router.post('/licence/tests/:id/result', requirePermission('licence:manage'), as
   const input = z
     .object({
       result: z.enum(['PASS', 'FAIL', 'ABSENT']),
-      failedItems: z.array(z.string().trim().min(2).max(80)).max(10).optional(),
+      failedItems: boundedArray(z.string().trim().min(2).max(80), 10).optional(),
     })
     .parse(req.body);
   res.json(await licence.recordResult(id.parse(req.params.id), input));

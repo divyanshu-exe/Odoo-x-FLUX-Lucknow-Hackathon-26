@@ -3,13 +3,18 @@ import { api } from '../../api.js';
 import { Alert, Button, Loading, Page, useAsync } from '../../ui.jsx';
 import DashboardView from './DashboardView.jsx';
 
+// Excel and Sheets run a cell that starts with = + - or @ as a formula, so a
+// name typed into the app could run one on the owner's computer. A leading
+// apostrophe keeps such a name plain text.
+const asText = (value) => (/^[=+\-@\t\r]/.test(String(value)) ? `'${value}` : value);
+
 function toCsv(data) {
   const rows = [
     ['Section', 'Name', 'Value (₹)'],
-    ...data.incomePerCourse.map((c) => ['Income per course', c.name, (c.paise / 100).toFixed(2)]),
-    ...data.collections.map((c) => ['Collected', c.mode, (c.paise / 100).toFixed(2)]),
-    ...data.vehicles.map((v) => ['Vehicle running cost', v.code, (v.cost_paise / 100).toFixed(2)]),
-    ...data.instructorPay.map((i) => ['Instructor pay', i.name, (i.pay_paise / 100).toFixed(2)]),
+    ...data.incomePerCourse.map((c) => ['Income per course', asText(c.name), (c.paise / 100).toFixed(2)]),
+    ...data.collections.map((c) => ['Collected', asText(c.mode), (c.paise / 100).toFixed(2)]),
+    ...data.vehicles.map((v) => ['Vehicle running cost', asText(v.code), (v.cost_paise / 100).toFixed(2)]),
+    ...data.instructorPay.map((i) => ['Instructor pay', asText(i.name), (i.pay_paise / 100).toFixed(2)]),
   ];
   return rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
 }
