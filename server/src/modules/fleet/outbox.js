@@ -1,11 +1,19 @@
 import { query } from '../../db.js';
+import { queryPaginated } from '../../pagination.js';
 
-export async function listMessages({ status }) {
-  const { rows } = await query(
-    `SELECT * FROM message_outbox WHERE ($1::text IS NULL OR status = $1) ORDER BY created_at DESC LIMIT 200`,
-    [status ?? null]
-  );
-  return rows;
+export async function listMessages({ status = null, lang = null, q = null, page, pageSize } = {}) {
+  const search = q?.trim() || null;
+  return queryPaginated({
+    selectSql: 'SELECT *',
+    fromWhereSql: `FROM message_outbox
+                   WHERE ($1::text IS NULL OR status = $1)
+                     AND ($2::text IS NULL OR lang = $2)
+                     AND ($3::text IS NULL OR to_phone LIKE '%' || $3 || '%' OR template ILIKE '%' || $3 || '%' OR body ILIKE '%' || $3 || '%')`,
+    orderSql: 'ORDER BY created_at DESC',
+    params: [status, lang, search],
+    page,
+    pageSize: pageSize ?? 20,
+  });
 }
 
 export async function markSent(messageId) {

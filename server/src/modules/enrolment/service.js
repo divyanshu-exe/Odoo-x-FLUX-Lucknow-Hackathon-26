@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { query, withTransaction } from '../../db.js';
 import { badRequest, conflict, notFound } from '../../errors.js';
 import { queueMessage } from '../../notify.js';
+import { queryPaginated } from '../../pagination.js';
 import { todayIST } from '../../time.js';
 import { bookLesson } from '../scheduling/service.js';
 import { createCourseInvoice } from './billing.js';
@@ -78,25 +79,32 @@ export async function createEnquiry(input) {
   });
 }
 
-export async function listEnquiries({ status, overdueOnly }) {
-  const { rows } = await query(
-    `SELECT e.*, p.full_name, p.phone,
-            CASE WHEN e.status = 'TRIAL_BOOKED' AND t.status = 'DONE' THEN 'TRIAL_DONE' ELSE e.status END AS stage,
-            t.starts_at AS trial_at, t.status AS trial_status,
-            (e.status IN ('NEW', 'CONTACTED') AND e.next_followup_at < now()) AS overdue
-     FROM enquiry e
-     JOIN person p ON p.id = e.person_id
-     LEFT JOIN LATERAL (
-       SELECT l.status, l.starts_at FROM learner ln JOIN lesson l ON l.learner_id = ln.id AND l.kind = 'TRIAL'
-       WHERE ln.person_id = e.person_id ORDER BY l.starts_at DESC LIMIT 1
-     ) t ON true
-     WHERE ($1::text IS NULL OR e.status = $1)
-       AND (NOT $2 OR (e.status IN ('NEW', 'CONTACTED') AND e.next_followup_at < now()))
-     ORDER BY overdue DESC, e.next_followup_at
-     LIMIT 200`,
-    [status ?? null, overdueOnly]
-  );
-  return rows;
+export async function listEnquiries({ status, stageGroup, overdueOnly, source, vehicleWanted, q, page, pageSize }) {
+  const search = q?.trim() || null;
+  return queryPaginated({
+    selectSql: `SELECT e.*, p.full_name, p.phone,
+                       CASE WHEN e.status = 'TRIAL_BOOKED' AND t.status = 'DONE' THEN 'TRIAL_DONE' ELSE e.status END AS stage,
+                       t.starts_at AS trial_at, t.status AS trial_status,
+                       (e.status IN ('NEW', 'CONTACTED') AND e.next_followup_at < now()) AS overdue`,
+    fromWhereSql: `FROM enquiry e
+                   JOIN person p ON p.id = e.person_id
+                   LEFT JOIN LATERAL (
+                     SELECT l.status, l.starts_at FROM learner ln JOIN lesson l ON l.learner_id = ln.id AND l.kind = 'TRIAL'
+                     WHERE ln.person_id = e.person_id ORDER BY l.starts_at DESC LIMIT 1
+                   ) t ON true
+                   WHERE ($1::text IS NULL OR e.status = $1)
+                     AND ($2::text IS NULL
+                          OR ($2 = 'OPEN' AND e.status NOT IN ('ENROLLED', 'LOST'))
+                          OR ($2 = 'CLOSED' AND e.status IN ('ENROLLED', 'LOST')))
+                     AND (NOT $3 OR (e.status IN ('NEW', 'CONTACTED') AND e.next_followup_at < now()))
+                     AND ($4::text IS NULL OR e.source = $4)
+                     AND ($5::text IS NULL OR e.vehicle_wanted = $5)
+                     AND ($6::text IS NULL OR $6 <% p.full_name OR p.full_name ILIKE '%' || $6 || '%' OR p.phone LIKE $6 || '%')`,
+    orderSql: 'ORDER BY overdue DESC, e.next_followup_at',
+    params: [status ?? null, stageGroup ?? null, Boolean(overdueOnly), source ?? null, vehicleWanted ?? null, search],
+    page,
+    pageSize: pageSize ?? 15,
+  });
 }
 
 export async function updateEnquiry(enquiryId, input) {
@@ -218,23 +226,30 @@ export async function enrol(input, userAgent) {
 // ------------------------------------------------------------ learners
 
 // Fuzzy search: "Arav" finds "Aarav" (pg_trgm word similarity), or by phone.
-export async function searchLearners(q) {
-  const digits = q.replace(/\D/g, '');
-  const { rows } = await query(
-    `SELECT ln.id, p.full_name, p.phone, c.name AS course_name, b.used, b.lessons_included,
-            COALESCE((SELECT sum(due_paise) FROM invoice_balance ib WHERE ib.learner_id = ln.id), 0)::int AS due_paise,
-            word_similarity($1, p.full_name) AS score
-     FROM learner ln
-     JOIN person p ON p.id = ln.person_id
-     LEFT JOIN enrollment e ON e.learner_id = ln.id AND e.status = 'ACTIVE'
-     LEFT JOIN course c ON c.id = e.course_id
-     LEFT JOIN enrollment_balance b ON b.enrollment_id = e.id
-     WHERE $1 <% p.full_name OR p.full_name ILIKE '%' || $1 || '%' OR ($2 <> '' AND p.phone LIKE $2 || '%')
-     ORDER BY score DESC, p.full_name
-     LIMIT 20`,
-    [q, digits]
-  );
-  return rows;
+export async function searchLearners(opts) {
+  const { q = '', dueOnly = false, courseCode = null, page, pageSize } =
+    typeof opts === 'string' ? { q: opts } : opts ?? {};
+  const search = q?.trim() || null;
+  const digits = search ? search.replace(/\D/g, '') : '';
+  return queryPaginated({
+    selectSql: `SELECT ln.id, p.full_name, p.phone, c.name AS course_name, c.code AS course_code, b.used, b.lessons_included,
+                       COALESCE((SELECT sum(due_paise) FROM invoice_balance ib WHERE ib.learner_id = ln.id), 0)::int AS due_paise,
+                       CASE WHEN $1::text IS NULL THEN 0 ELSE word_similarity($1, p.full_name) END AS score`,
+    fromWhereSql: `FROM learner ln
+                   JOIN person p ON p.id = ln.person_id
+                   LEFT JOIN LATERAL (
+                     SELECT * FROM enrollment WHERE learner_id = ln.id AND status = 'ACTIVE' ORDER BY created_at DESC LIMIT 1
+                   ) e ON true
+                   LEFT JOIN course c ON c.id = e.course_id
+                   LEFT JOIN enrollment_balance b ON b.enrollment_id = e.id
+                   WHERE ($1::text IS NULL OR $1 <% p.full_name OR p.full_name ILIKE '%' || $1 || '%' OR ($2 <> '' AND p.phone LIKE $2 || '%'))
+                     AND ($3::text IS NULL OR c.code = $3)
+                     AND (NOT $4 OR COALESCE((SELECT sum(due_paise) FROM invoice_balance ib WHERE ib.learner_id = ln.id), 0) > 0)`,
+    orderSql: 'ORDER BY score DESC, p.full_name',
+    params: [search, digits, courseCode, Boolean(dueOnly)],
+    page,
+    pageSize: pageSize ?? 15,
+  });
 }
 
 export async function learnerProfile(learnerId) {

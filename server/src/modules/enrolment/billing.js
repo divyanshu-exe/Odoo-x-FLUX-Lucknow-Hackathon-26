@@ -1,6 +1,7 @@
 import { query, withTransaction } from '../../db.js';
 import { badRequest, notFound } from '../../errors.js';
 import { queueMessage } from '../../notify.js';
+import { queryPaginated } from '../../pagination.js';
 import { getSchool, getSetting } from '../../settings.js';
 import { fmtDateTime } from '../../time.js';
 import { SAC, financialYear, splitGst } from './gst.js';
@@ -218,16 +219,32 @@ export async function learnerAccount(learnerId) {
   };
 }
 
-export async function dues() {
-  const { rows } = await query(
-    `SELECT ln.id AS learner_id, p.full_name, p.phone, sum(b.due_paise)::int AS due_paise, min(i.issued_at) AS oldest_invoice
-     FROM invoice_balance b
-     JOIN invoice i ON i.id = b.invoice_id
-     JOIN learner ln ON ln.id = b.learner_id
-     JOIN person p ON p.id = ln.person_id
-     WHERE b.due_paise > 0
-     GROUP BY ln.id, p.full_name, p.phone
-     ORDER BY due_paise DESC, p.full_name, ln.id`
-  );
-  return rows;
+export async function dues({ q = null, minDuePaise = 0, page, pageSize } = {}) {
+  const search = q?.trim() || null;
+  return queryPaginated({
+    selectSql: `SELECT ln.id AS learner_id, p.full_name, p.phone, sum(b.due_paise)::int AS due_paise, min(i.issued_at) AS oldest_invoice`,
+    fromWhereSql: `FROM invoice_balance b
+                   JOIN invoice i ON i.id = b.invoice_id
+                   JOIN learner ln ON ln.id = b.learner_id
+                   JOIN person p ON p.id = ln.person_id
+                   WHERE b.due_paise > 0
+                     AND ($1::text IS NULL OR $1 <% p.full_name OR p.full_name ILIKE '%' || $1 || '%' OR p.phone LIKE $1 || '%')
+                   GROUP BY ln.id, p.full_name, p.phone
+                   HAVING sum(b.due_paise) >= $2`,
+    orderSql: 'ORDER BY due_paise DESC, p.full_name, ln.id',
+    countSql: `SELECT count(*)::int AS c FROM (
+                 SELECT ln.id
+                 FROM invoice_balance b
+                 JOIN invoice i ON i.id = b.invoice_id
+                 JOIN learner ln ON ln.id = b.learner_id
+                 JOIN person p ON p.id = ln.person_id
+                 WHERE b.due_paise > 0
+                   AND ($1::text IS NULL OR $1 <% p.full_name OR p.full_name ILIKE '%' || $1 || '%' OR p.phone LIKE $1 || '%')
+                 GROUP BY ln.id
+                 HAVING sum(b.due_paise) >= $2
+               ) _dues`,
+    params: [search, minDuePaise],
+    page,
+    pageSize: pageSize ?? 15,
+  });
 }

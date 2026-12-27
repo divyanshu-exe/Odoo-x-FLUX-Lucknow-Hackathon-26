@@ -1,6 +1,7 @@
 import { query, withTransaction } from '../../db.js';
 import { badRequest, conflict, notFound } from '../../errors.js';
 import { queueMessage, queueMessages } from '../../notify.js';
+import { paginateArray } from '../../pagination.js';
 import { getSetting } from '../../settings.js';
 import { fmtDate, fmtTime } from '../../time.js';
 import { bookLesson, usualResources } from '../scheduling/service.js';
@@ -13,7 +14,8 @@ const EXPIRY_TEXT = {
 const TODAY_IST = `(now() AT TIME ZONE 'Asia/Kolkata')::date`;
 
 // Kanban board of every learner's licence stage, with expiry alerts on top.
-export async function board() {
+export async function board({ q = null, stage = null, classCode = null, expiringOnly = false, page, pageSize } = {}) {
+  const search = q?.trim() || null;
   const { rows } = await query(
     `SELECT c.*, p.full_name, p.phone, co.name AS course_name,
             (c.ll_valid_till - ${TODAY_IST}) AS days_to_expiry,
@@ -33,12 +35,27 @@ export async function board() {
                         ORDER BY t.slot_at DESC LIMIT 1) lt ON true
      LEFT JOIN LATERAL (SELECT * FROM test_booking t WHERE t.licence_case_id = c.id AND t.result IS NULL AND t.slot_at <= now()
                         ORDER BY t.slot_at DESC LIMIT 1) pt ON true
-     ORDER BY c.ll_valid_till NULLS LAST, p.full_name`
+     WHERE ($1::text IS NULL OR $1 <% p.full_name OR p.full_name ILIKE '%' || $1 || '%' OR p.phone LIKE $1 || '%')
+       AND ($2::text IS NULL OR c.stage = $2)
+       AND ($3::text IS NULL OR c.class = $3)
+     ORDER BY c.ll_valid_till NULLS LAST, p.full_name`,
+    [search, stage, classCode]
   );
   const alerts = rows
     .filter((c) => c.days_to_expiry != null && c.days_to_expiry <= 30 && c.stage !== 'DL_PASSED' && !c.next_test_id)
     .map((c) => ({ caseId: c.id, learner: c.full_name, daysToExpiry: c.days_to_expiry, llValidTill: c.ll_valid_till }));
-  return { cases: rows, alerts };
+
+  const filtered = expiringOnly
+    ? rows.filter((c) => c.days_to_expiry != null && c.days_to_expiry <= 30 && c.stage !== 'DL_PASSED')
+    : rows;
+
+  if (!page) return { cases: filtered, alerts };
+  const paged = paginateArray(filtered, page, pageSize ?? 20);
+  return {
+    cases: paged.items,
+    alerts,
+    pagination: { page: paged.page, pageSize: paged.pageSize, total: paged.total, totalPages: paged.totalPages },
+  };
 }
 
 export async function createCase(learnerId, licenceClass) {

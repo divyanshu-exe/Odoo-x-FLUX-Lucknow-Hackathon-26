@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { query } from '../../db.js';
 import { forbidden, HttpError, notFound, registerConstraintMessages } from '../../errors.js';
+import { paginationFields } from '../../pagination.js';
 import { id, isoDate, isoDateTime, paise, personName, phone, queryBool, z } from '../../validate.js';
 import { requireAuth, requirePermission, requireSelfLearnerOrPermission } from '../rbac/middleware.js';
 import * as billing from './billing.js';
@@ -40,10 +41,26 @@ router.get('/enquiries', requirePermission('enrolment:write'), async (req, res) 
   const filters = z
     .object({
       status: z.enum(['NEW', 'CONTACTED', 'TRIAL_BOOKED', 'TRIAL_DONE', 'ENROLLED', 'LOST']).optional(),
+      stageGroup: z.enum(['OPEN', 'CLOSED']).optional(),
       overdue: queryBool.default(false),
+      source: z.enum(['CALL', 'MISSED_CALL', 'WALK_IN', 'WHATSAPP', 'WEB', 'REFERRAL']).optional(),
+      vehicleWanted: z.enum(['CAR', 'SCOOTER']).optional(),
+      q: z.string().trim().max(60).optional(),
+      ...paginationFields,
     })
     .parse(req.query);
-  res.json(await svc.listEnquiries({ status: filters.status, overdueOnly: filters.overdue }));
+  res.json(
+    await svc.listEnquiries({
+      status: filters.status,
+      stageGroup: filters.stageGroup,
+      overdueOnly: filters.overdue,
+      source: filters.source,
+      vehicleWanted: filters.vehicleWanted,
+      q: filters.q,
+      page: filters.page,
+      pageSize: filters.pageSize,
+    })
+  );
 });
 
 router.post('/enquiries', requirePermission('enrolment:write'), async (req, res) => {
@@ -104,8 +121,15 @@ router.post('/enrolments', requirePermission('enrolment:write'), async (req, res
 // ---------------------------------------------------------------- learners
 
 router.get('/learners/search', requirePermission('enrolment:read'), async (req, res) => {
-  const { q } = z.object({ q: z.string().trim().min(1).max(60) }).parse(req.query);
-  res.json(await svc.searchLearners(q));
+  const filters = z
+    .object({
+      q: z.string().trim().max(60).default(''),
+      dueOnly: queryBool.default(false),
+      courseCode: z.enum(['TW', 'CAR_L', 'CAR_LIC', 'REFRESHER']).optional(),
+      ...paginationFields,
+    })
+    .parse(req.query);
+  res.json(await svc.searchLearners(filters));
 });
 
 router.get('/learners/:id/profile', requireSelfLearnerOrPermission('enrolment:read'), async (req, res) => res.json(await svc.learnerProfile(id.parse(req.params.id))));
@@ -141,7 +165,23 @@ router.post('/payments', requirePermission('billing:write'), async (req, res) =>
   res.status(201).json(await billing.recordPayment(input));
 });
 
-router.get('/dues', requirePermission('billing:read'), async (req, res) => res.json(await billing.dues()));
+router.get('/dues', requirePermission('billing:read'), async (req, res) => {
+  const filters = z
+    .object({
+      q: z.string().trim().max(60).optional(),
+      minDueRupees: z.coerce.number().min(0).default(0),
+      ...paginationFields,
+    })
+    .parse(req.query);
+  res.json(
+    await billing.dues({
+      q: filters.q,
+      minDuePaise: Math.round(filters.minDueRupees * 100),
+      page: filters.page,
+      pageSize: filters.pageSize,
+    })
+  );
+});
 
 router.post('/billing/run', requirePermission('billing:write'), async (req, res) => res.json({ billed: await billing.billUsedLessons() }));
 

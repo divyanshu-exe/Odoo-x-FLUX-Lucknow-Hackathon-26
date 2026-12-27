@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { query } from '../../db.js';
 import { forbidden, notFound, registerConstraintMessages } from '../../errors.js';
+import { paginationFields } from '../../pagination.js';
 import { todayIST } from '../../time.js';
 import { id, isoDate, isoDateTime, queryBool, z } from '../../validate.js';
 import { requirePermission, requireSelfLearnerOrPermission } from '../rbac/middleware.js';
@@ -18,12 +19,20 @@ registerConstraintMessages({
 const router = Router();
 
 router.get('/scheduling/learners', requirePermission('scheduling:read'), async (req, res) => {
-  const { q } = z.object({ q: z.string().trim().max(60).optional() }).parse(req.query);
-  const rows = await svc.findBookableLearners(q);
-  if (req.user.role === 'LEARNER') {
-    return res.json(rows.filter((r) => r.id === req.user.learnerId));
-  }
-  res.json(rows);
+  const input = z
+    .object({
+      q: z.string().trim().max(60).optional(),
+      vehicleKind: z.enum(['CAR', 'SCOOTER']).optional(),
+      hasCourse: queryBool.optional(),
+      ...paginationFields,
+    })
+    .parse(req.query);
+  res.json(
+    await svc.findBookableLearners({
+      ...input,
+      learnerId: req.user.role === 'LEARNER' ? req.user.learnerId : null,
+    })
+  );
 });
 
 router.get('/scheduling/instructors', requirePermission('scheduling:read'), async (req, res) => {
@@ -53,8 +62,14 @@ router.get('/availability', requirePermission('scheduling:read'), async (req, re
 });
 
 router.get('/timetable', requirePermission('scheduling:manage', 'fleet:read'), async (req, res) => {
-  const { date } = z.object({ date: isoDate.default(todayIST) }).parse(req.query);
-  res.json(await svc.timetable(date));
+  const { date, vehicleKind, q } = z
+    .object({
+      date: isoDate.default(todayIST),
+      vehicleKind: z.enum(['CAR', 'SCOOTER']).optional(),
+      q: z.string().trim().max(60).optional(),
+    })
+    .parse(req.query);
+  res.json(await svc.timetable(date, { vehicleKind, q }));
 });
 
 const bookSchema = z.object({
@@ -117,7 +132,14 @@ router.post('/lessons/:id/no-show', requirePermission('scheduling:manage', 'prog
 });
 
 router.get('/learners/:id/lessons', requireSelfLearnerOrPermission('scheduling:read'), async (req, res) => {
-  res.json(await svc.learnerLessons(id.parse(req.params.id)));
+  const filters = z
+    .object({
+      status: z.enum(['BOOKED', 'DONE', 'CANCELLED', 'LATE_CANCEL', 'NO_SHOW']).optional(),
+      kind: z.enum(['TRIAL', 'PRACTICAL', 'EXTRA', 'REFRESHER', 'TEST_DAY']).optional(),
+      ...paginationFields,
+    })
+    .parse(req.query);
+  res.json(await svc.learnerLessons(id.parse(req.params.id), filters));
 });
 
 router.post('/instructors/:id/unavailable', requirePermission('scheduling:manage', 'progress:rate'), async (req, res) => {

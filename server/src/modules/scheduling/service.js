@@ -1,6 +1,7 @@
 import { inTransaction, pool, query, withTransaction } from '../../db.js';
 import { badRequest, conflict, notFound } from '../../errors.js';
 import { queueMessage, queueMessages } from '../../notify.js';
+import { queryPaginated } from '../../pagination.js';
 import { getSchool, getSetting } from '../../settings.js';
 import { addDays, fmtTime, hourIST, istDateTime, todayIST } from '../../time.js';
 import { bookedText, cancelledBySchoolText, movedText, reminderText } from './messages.js';
@@ -549,9 +550,10 @@ export async function availability({ learnerId, date, pickup, vehicleKind, instr
   };
 }
 
-export async function timetable(date) {
+export async function timetable(date, { vehicleKind = null, q = null } = {}) {
   const dayStart = istDateTime(date, '06:00');
   const dayEnd = istDateTime(date, '20:00');
+  const search = q?.trim() || null;
   const [instructors, vehicles, lessons, blocks, day] = await Promise.all([
     query(
       `SELECT i.id, p.full_name AS name, i.gender, i.vehicle_kinds,
@@ -560,10 +562,20 @@ export async function timetable(date) {
        JOIN person p ON p.id = i.person_id
        LEFT JOIN instructor_shift s ON s.instructor_id = i.id
        WHERE i.active
+         AND ($1::text IS NULL OR $1 = ANY (i.vehicle_kinds))
+         AND ($2::text IS NULL OR p.full_name ILIKE '%' || $2 || '%')
        GROUP BY i.id, p.full_name
-       ORDER BY p.full_name`
+       ORDER BY p.full_name`,
+      [vehicleKind, search]
     ),
-    query('SELECT id, code, reg_no, kind FROM vehicle WHERE active ORDER BY kind, id'),
+    query(
+      `SELECT id, code, reg_no, kind FROM vehicle
+       WHERE active
+         AND ($1::text IS NULL OR kind = $1)
+         AND ($2::text IS NULL OR code ILIKE '%' || $2 || '%' OR reg_no ILIKE '%' || $2 || '%')
+       ORDER BY kind, id`,
+      [vehicleKind, search]
+    ),
     query(
       `SELECT l.id, l.kind, l.status, l.starts_at, l.ends_at, l.pickup, l.travel_before_min,
               l.instructor_id, l.vehicle_id, l.learner_id, p.full_name AS learner_name, v.code AS vehicle_code
@@ -572,8 +584,9 @@ export async function timetable(date) {
        JOIN person p ON p.id = ln.person_id
        JOIN vehicle v ON v.id = l.vehicle_id
        WHERE l.starts_at < $2 AND l.ends_at > $1 AND l.status IN ('BOOKED', 'DONE', 'NO_SHOW')
+         AND ($3::text IS NULL OR v.kind = $3)
        ORDER BY l.starts_at`,
-      [dayStart, dayEnd]
+      [dayStart, dayEnd, vehicleKind]
     ),
     query(
       `SELECT h.id, h.reason, h.note, lower(h.slot) AS starts_at, upper(h.slot) AS ends_at, r.kind, r.ref_id
@@ -594,21 +607,27 @@ export async function timetable(date) {
   };
 }
 
-export async function findBookableLearners(q) {
-  const { rows } = await query(
-    `SELECT ln.id, p.full_name, p.phone, ln.wants_woman_instructor, ln.preferred_instructor_id,
-            c.name AS course_name, c.vehicle_kind, b.lessons_included, b.used, b.booked, b.left_to_book
-     FROM learner ln
-     JOIN person p ON p.id = ln.person_id
-     LEFT JOIN enrollment e ON e.learner_id = ln.id AND e.status = 'ACTIVE'
-     LEFT JOIN course c ON c.id = e.course_id
-     LEFT JOIN enrollment_balance b ON b.enrollment_id = e.id
-     WHERE $1::text IS NULL OR p.full_name ILIKE '%' || $1 || '%' OR p.phone LIKE $1 || '%'
-     ORDER BY p.full_name
-     LIMIT 30`,
-    [q || null]
-  );
-  return rows;
+export async function findBookableLearners(opts = {}) {
+  const { q = null, vehicleKind = null, hasCourse = null, learnerId = null, page, pageSize } =
+    typeof opts === 'string' || opts == null ? { q: opts ?? null } : opts;
+  const search = q?.trim() || null;
+  return queryPaginated({
+    selectSql: `SELECT ln.id, p.full_name, p.phone, ln.wants_woman_instructor, ln.preferred_instructor_id,
+                       c.name AS course_name, c.vehicle_kind, b.lessons_included, b.used, b.booked, b.left_to_book`,
+    fromWhereSql: `FROM learner ln
+                   JOIN person p ON p.id = ln.person_id
+                   LEFT JOIN enrollment e ON e.learner_id = ln.id AND e.status = 'ACTIVE'
+                   LEFT JOIN course c ON c.id = e.course_id
+                   LEFT JOIN enrollment_balance b ON b.enrollment_id = e.id
+                   WHERE ($1::text IS NULL OR $1 <% p.full_name OR p.full_name ILIKE '%' || $1 || '%' OR p.phone LIKE $1 || '%')
+                     AND ($2::text IS NULL OR c.vehicle_kind = $2)
+                     AND ($3::boolean IS NULL OR (e.id IS NOT NULL) = $3)
+                     AND ($4::bigint IS NULL OR ln.id = $4)`,
+    orderSql: 'ORDER BY p.full_name',
+    params: [search, vehicleKind, hasCourse ?? null, learnerId ?? null],
+    page,
+    pageSize: pageSize ?? 15,
+  });
 }
 
 export async function setPreferredInstructor(learnerId, instructorId) {
@@ -634,24 +653,29 @@ export async function setPreferredInstructor(learnerId, instructorId) {
   return rows[0];
 }
 
-export async function learnerLessons(learnerId) {
+export async function learnerLessons(learnerId, { status = null, kind = null, page, pageSize } = {}) {
   const ctx = await loadLearner(pool, learnerId);
-  const { rows } = await query(
-    `SELECT l.id, l.kind, l.status, l.starts_at, l.ends_at, l.pickup, l.price_paise, l.counts_against_course,
-            ip.full_name AS instructor_name, v.code AS vehicle_code
-     FROM lesson l
-     JOIN instructor i ON i.id = l.instructor_id
-     JOIN person ip ON ip.id = i.person_id
-     JOIN vehicle v ON v.id = l.vehicle_id
-     WHERE l.learner_id = $1
-     ORDER BY l.starts_at DESC
-     LIMIT 60`,
-    [learnerId]
-  );
+  const result = await queryPaginated({
+    selectSql: `SELECT l.id, l.kind, l.status, l.starts_at, l.ends_at, l.pickup, l.price_paise, l.counts_against_course,
+                       ip.full_name AS instructor_name, v.code AS vehicle_code`,
+    fromWhereSql: `FROM lesson l
+                   JOIN instructor i ON i.id = l.instructor_id
+                   JOIN person ip ON ip.id = i.person_id
+                   JOIN vehicle v ON v.id = l.vehicle_id
+                   WHERE l.learner_id = $1
+                     AND ($2::text IS NULL OR l.status = $2)
+                     AND ($3::text IS NULL OR l.kind = $3)`,
+    orderSql: 'ORDER BY l.starts_at DESC',
+    params: [learnerId, status, kind],
+    page,
+    pageSize: pageSize ?? 10,
+  });
+  const lessons = page ? result.items : result;
   return {
     learner: { id: ctx.id, name: ctx.full_name, course: ctx.course_name },
     balance: { included: ctx.lessons_included, used: ctx.used, booked: ctx.booked, leftToBook: ctx.left_to_book },
-    lessons: rows,
+    lessons,
+    ...(page ? { pagination: { page: result.page, pageSize: result.pageSize, total: result.total, totalPages: result.totalPages } } : {}),
   };
 }
 

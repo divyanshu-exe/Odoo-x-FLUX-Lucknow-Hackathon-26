@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import { query } from '../../db.js';
 import { forbidden, notFound, registerConstraintMessages } from '../../errors.js';
+import { paginationFields } from '../../pagination.js';
 import { todayIST } from '../../time.js';
-import { id, isoDate, isoDateTime, z } from '../../validate.js';
+import { id, isoDate, isoDateTime, queryBool, z } from '../../validate.js';
 import { requirePermission, requireSelfLearnerOrPermission } from '../rbac/middleware.js';
 import * as licence from './licence.js';
 import * as practice from './practice.js';
@@ -98,7 +99,18 @@ router.post('/mock-tests/:id/submit', requirePermission('progress:practice'), as
 
 // ---------------------------------------------------------------- licence timeline
 
-router.get('/licence/board', requirePermission('licence:read'), async (req, res) => res.json(await licence.board()));
+router.get('/licence/board', requirePermission('licence:read'), async (req, res) => {
+  const filters = z
+    .object({
+      q: z.string().trim().max(60).optional(),
+      stage: z.enum(['DOCS_PENDING', 'LL_APPLIED', 'LL_ISSUED', 'DL_TEST_BOOKED', 'DL_FAILED', 'DL_PASSED']).optional(),
+      classCode: z.enum(['MCWG', 'LMV']).optional(),
+      expiringOnly: queryBool.default(false),
+      ...paginationFields,
+    })
+    .parse(req.query);
+  res.json(await licence.board(filters));
+});
 
 router.post('/licence/cases', requirePermission('licence:manage'), async (req, res) => {
   const input = z.object({ learnerId: id, class: z.enum(['MCWG', 'LMV']) }).parse(req.body);

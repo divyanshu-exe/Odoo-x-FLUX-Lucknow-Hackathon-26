@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { registerConstraintMessages } from '../../errors.js';
-import { id, isoDate, personName, phone, z } from '../../validate.js';
+import { paginationFields } from '../../pagination.js';
+import { id, isoDate, personName, phone, queryBool, z } from '../../validate.js';
 import { ROLES, recordAudit, requireAuth, requirePermission } from './middleware.js';
 import * as svc from './service.js';
 
@@ -69,7 +70,15 @@ router.get('/auth/me', requireAuth, (req, res) => {
 // ---------------------------------------------------------------- RBAC administration (Owner only)
 
 router.get('/rbac/users', requirePermission('rbac:manage'), async (req, res) => {
-  res.json(await svc.listUsers());
+  const filters = z
+    .object({
+      role: z.enum(ROLES).optional(),
+      isActive: queryBool.optional(),
+      q: z.string().trim().max(60).optional(),
+      ...paginationFields,
+    })
+    .parse(req.query);
+  res.json(await svc.listUsers(filters));
 });
 
 router.get('/rbac/entities', requirePermission('rbac:manage'), async (req, res) => {
@@ -117,8 +126,16 @@ router.put('/rbac/roles/:role/permissions', requirePermission('rbac:manage'), as
 });
 
 router.get('/rbac/audit', requirePermission('rbac:manage'), async (req, res) => {
-  const { limit } = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) }).parse(req.query);
-  res.json(await svc.listAuditLog(limit));
+  const filters = z
+    .object({
+      limit: z.coerce.number().int().min(1).max(200).default(50),
+      allowed: queryBool.optional(),
+      action: z.string().trim().max(40).optional(),
+      q: z.string().trim().max(60).optional(),
+      ...paginationFields,
+    })
+    .parse(req.query);
+  res.json(await svc.listAuditLog(filters));
 });
 
 export default router;
