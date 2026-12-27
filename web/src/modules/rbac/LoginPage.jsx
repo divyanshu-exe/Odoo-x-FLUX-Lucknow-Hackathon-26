@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../auth.jsx';
 import Icon from '../../icons.jsx';
-import { Alert, Badge, BrandMark, Button, ErrorBox, Field, useSubmit } from '../../ui.jsx';
+import { Alert, Badge, BrandMark, Button, ErrorBox, Field, PasswordInput, useSubmit } from '../../ui.jsx';
 
 const ROLE_PORTALS = [
   {
@@ -195,8 +195,7 @@ export default function LoginPage({ audience = 'student', onSwitchAudience, noti
                   />
                 </Field>
                 <Field label="Password" error={submitLogin.fields.password}>
-                  <input
-                    type="password"
+                  <PasswordInput
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Enter password"
@@ -269,8 +268,7 @@ export default function LoginPage({ audience = 'student', onSwitchAudience, noti
                   />
                 </Field>
                 <Field label="Choose password" error={submitActivate.fields.password}>
-                  <input
-                    type="password"
+                  <PasswordInput
                     value={act.password}
                     onChange={(e) => setAct((a) => ({ ...a, password: e.target.value }))}
                     placeholder="At least 8 characters"
