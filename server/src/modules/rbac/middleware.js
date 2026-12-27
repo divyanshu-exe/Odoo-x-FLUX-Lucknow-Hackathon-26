@@ -19,7 +19,7 @@ export async function recordAudit({ userId = null, actorRole = null, action, tar
 export async function loadUserWithPermissions(userId) {
   const { rows } = await query(
     `SELECT u.id, u.username, u.full_name, u.phone, u.email, u.role,
-            u.instructor_id, u.learner_id, u.is_active, u.last_login_at,
+            u.instructor_id, u.learner_id, u.is_active, u.last_login_at, u.avatar_url,
             coalesce(array_agg(rp.permission ORDER BY rp.permission) FILTER (WHERE rp.permission IS NOT NULL), '{}') AS permissions
      FROM app_user u
      LEFT JOIN rbac_role_permission rp ON rp.role = u.role
@@ -40,6 +40,7 @@ export async function loadUserWithPermissions(userId) {
     learnerId: u.learner_id,
     isActive: u.is_active,
     lastLoginAt: u.last_login_at,
+    avatarUrl: u.avatar_url ?? null,
     permissions: u.permissions,
   };
 }

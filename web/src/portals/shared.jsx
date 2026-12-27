@@ -66,7 +66,16 @@ export function avatarColor(name) {
   return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
 }
 
-export function Avatar({ name, size }) {
+export function Avatar({ name, src, size }) {
+  if (src) {
+    return (
+      <img
+        src={src}
+        alt={cleanName(name)}
+        className={`avatar avatar-img${size ? ` avatar-${size}` : ''}`}
+      />
+    );
+  }
   return (
     <span className={`avatar${size ? ` avatar-${size}` : ''}`} style={{ background: avatarColor(name) }} aria-hidden="true">
       {initials(name)}
@@ -145,14 +154,14 @@ export function UserMenu({ extraSections = [], signOutTo = '/', onBar = false })
         aria-controls="user-menu-panel"
         onClick={() => setOpen((o) => !o)}
       >
-        <Avatar name={user.fullName} size="sm" />
+        <Avatar name={user.fullName} src={user.avatarUrl} size="sm" />
         <span className="user-menu-name">{firstName(user.fullName)}</span>
         <Icon name="chevronDown" size={14} />
       </button>
       {open && (
         <div className="user-menu-panel" id="user-menu-panel">
           <div className="user-menu-head">
-            <Avatar name={user.fullName} size="lg" />
+            <Avatar name={user.fullName} src={user.avatarUrl} size="lg" />
             <div>
               <strong>{cleanName(user.fullName)}</strong>
               <span className="muted small">{ROLE_LABEL[user.role] ?? user.role} · @{user.username}</span>

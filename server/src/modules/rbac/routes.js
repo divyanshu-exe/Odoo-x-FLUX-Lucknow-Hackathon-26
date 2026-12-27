@@ -51,6 +51,19 @@ router.post('/auth/change-password', requireAuth, async (req, res) => {
   res.json(await svc.changePassword(req.user, { ...input, ip: req.ip }));
 });
 
+router.patch('/auth/avatar', requireAuth, async (req, res) => {
+  const { avatarUrl } = z
+    .object({
+      avatarUrl: z
+        .string()
+        .regex(/^data:image\/(png|jpeg|jpg|webp);base64,/, 'Upload a PNG, JPEG, or WebP image')
+        .max(700_000, 'Image is too large (max ~500 KB after resize)')
+        .nullable(),
+    })
+    .parse(req.body);
+  res.json(await svc.updateAvatar(req.user, avatarUrl, req.ip));
+});
+
 router.post('/auth/logout', requireAuth, async (req, res) => {
   await recordAudit({
     userId: req.user.id,

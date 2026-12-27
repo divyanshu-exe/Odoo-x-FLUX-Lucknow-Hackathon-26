@@ -508,6 +508,7 @@ tr.is-selected td:first-child { box-shadow: inset 3px 0 0 var(--brand); }
 .avatar-sm { width: 28px; height: 28px; font-size: 0.72rem; }
 .avatar-lg { width: 44px; height: 44px; font-size: 0.95rem; }
 .avatar-xl { width: 72px; height: 72px; font-size: 1.5rem; border-radius: var(--radius); }
+.avatar-img { object-fit: cover; display: block; }
 .user-menu { position: relative; }
 .user-menu-button {
   display: inline-flex;
