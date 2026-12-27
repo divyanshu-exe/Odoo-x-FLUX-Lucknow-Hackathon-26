@@ -133,6 +133,19 @@ export async function changePassword(actor, { currentPassword, newPassword, ip }
   return { ok: true };
 }
 
+export async function updateAvatar(actor, avatarUrl, ip) {
+  await query('UPDATE app_user SET avatar_url = $2 WHERE id = $1', [actor.id, avatarUrl]);
+  await recordAudit({
+    userId: actor.id,
+    actorRole: actor.role,
+    action: avatarUrl ? 'AVATAR_UPDATED' : 'AVATAR_REMOVED',
+    target: actor.username,
+    allowed: true,
+    ip,
+  });
+  return { avatarUrl };
+}
+
 export async function listUsers({ role = null, isActive = null, q = null, page, pageSize } = {}) {
   const search = q?.trim() || null;
   return queryPaginated({

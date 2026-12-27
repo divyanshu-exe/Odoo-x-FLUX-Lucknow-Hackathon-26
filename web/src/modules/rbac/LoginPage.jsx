@@ -203,6 +203,14 @@ export default function LoginPage({ audience = 'student', onSwitchAudience, noti
                     required
                   />
                 </Field>
+                <div className="row" style={{ justifyContent: 'flex-end' }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-small"
+                  >
+                    Forgot password?
+                  </button>
+                </div>
                 <Button type="submit" className="btn-lg btn-block" busy={submitLogin.busy}>
                   Sign in as {portal.label}
                 </Button>

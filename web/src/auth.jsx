@@ -84,6 +84,12 @@ export function AuthProvider({ children }) {
     []
   );
 
+  const updateAvatar = useCallback(async (avatarUrl) => {
+    const res = await api.patch('/auth/avatar', { avatarUrl });
+    setUser((prev) => (prev ? { ...prev, avatarUrl: res.avatarUrl } : prev));
+    return res.avatarUrl;
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       if (getAuthToken()) await api.post('/auth/logout', {});
@@ -105,8 +111,8 @@ export function AuthProvider({ children }) {
   // One object per change of user or loading state, so components that read
   // the context are not re-rendered for nothing.
   const value = useMemo(
-    () => ({ user, loading, login, activateLearner, changePassword, logout, refreshUser, hasPermission, hasAnyPermission }),
-    [user, loading, login, activateLearner, changePassword, logout, refreshUser, hasPermission, hasAnyPermission]
+    () => ({ user, loading, login, activateLearner, changePassword, updateAvatar, logout, refreshUser, hasPermission, hasAnyPermission }),
+    [user, loading, login, activateLearner, changePassword, updateAvatar, logout, refreshUser, hasPermission, hasAnyPermission]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
