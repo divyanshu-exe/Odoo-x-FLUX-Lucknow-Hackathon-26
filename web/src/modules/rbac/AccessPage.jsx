@@ -2,16 +2,53 @@ import { memo, useCallback, useEffect, useState } from 'react';
 import { api } from '../../api.js';
 import { ROLE_LABEL, ROLE_TONE, useAuth } from '../../auth.jsx';
 import { dateTime } from '../../format.js';
-import { Alert, Badge, Button, Card, Empty, ErrorBox, Field, Loading, Page, PasswordInput, useAsync, useSubmit } from '../../ui.jsx';
+import { Alert, Badge, Button, Card, Empty, ErrorBox, Field, Loading, Page, Pagination, PasswordInput, useAsync, useDebouncedValue, useSubmit } from '../../ui.jsx';
 
 const EMPTY_USER = { username: '', fullName: '', phone: '', email: '', password: '', role: 'STAFF', instructorId: '', learnerId: '' };
 
 export default function AccessPage() {
   const { user: currentUser, refreshUser } = useAuth();
-  const users = useAsync((signal) => api.get('/rbac/users', undefined, { signal }), []);
+  const [userQ, setUserQ] = useState('');
+  const [roleFilter, setRoleFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [userPage, setUserPage] = useState(1);
+  const [auditQ, setAuditQ] = useState('');
+  const [auditAllowed, setAuditAllowed] = useState('');
+  const [auditPage, setAuditPage] = useState(1);
+  const debouncedUserQ = useDebouncedValue(userQ).trim();
+  const debouncedAuditQ = useDebouncedValue(auditQ).trim();
+
+  const users = useAsync(
+    (signal) =>
+      api.get(
+        '/rbac/users',
+        {
+          q: debouncedUserQ || undefined,
+          role: roleFilter || undefined,
+          isActive: statusFilter === '' ? undefined : statusFilter,
+          page: userPage,
+          pageSize: 8,
+        },
+        { signal }
+      ),
+    [debouncedUserQ, roleFilter, statusFilter, userPage]
+  );
   const rolesData = useAsync((signal) => api.get('/rbac/roles', undefined, { signal }), []);
   const entities = useAsync((signal) => api.get('/rbac/entities', undefined, { signal }), []);
-  const audit = useAsync((signal) => api.get('/rbac/audit', { limit: 40 }, { signal }), []);
+  const audit = useAsync(
+    (signal) =>
+      api.get(
+        '/rbac/audit',
+        {
+          q: debouncedAuditQ || undefined,
+          allowed: auditAllowed === '' ? undefined : auditAllowed,
+          page: auditPage,
+          pageSize: 12,
+        },
+        { signal }
+      ),
+    [debouncedAuditQ, auditAllowed, auditPage]
+  );
   const [notice, setNotice] = useState(null);
   const reloadUsers = users.reload;
   const reloadRoles = rolesData.reload;
@@ -48,9 +85,44 @@ export default function AccessPage() {
       <div className="grid access-grid">
         <CreateUserForm entities={entities.data} onCreated={onCreated} />
 
-        <Card title="User accounts">
+        <Card
+          title="User accounts"
+          actions={
+            <div className="filter-bar">
+              <input
+                type="search"
+                placeholder="Search user"
+                aria-label="Search users"
+                value={userQ}
+                onChange={(e) => { setUserQ(e.target.value); setUserPage(1); }}
+              />
+              <select value={roleFilter} onChange={(e) => { setRoleFilter(e.target.value); setUserPage(1); }} aria-label="Filter users by role">
+                <option value="">All roles</option>
+                <option value="OWNER">Owner</option>
+                <option value="STAFF">Front desk</option>
+                <option value="INSTRUCTOR">Instructor</option>
+                <option value="LEARNER">Learner</option>
+              </select>
+              <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setUserPage(1); }} aria-label="Filter users by status">
+                <option value="">All</option>
+                <option value="true">Active</option>
+                <option value="false">Disabled</option>
+              </select>
+            </div>
+          }
+        >
           <Loading state={users}>
-            {(list) => <UsersTable list={list} currentUserId={currentUser.id} onUpdate={updateUser} />}
+            {(res) => {
+              const list = res?.items ?? res ?? [];
+              return list.length ? (
+                <div className="stack">
+                  <UsersTable list={list} currentUserId={currentUser.id} onUpdate={updateUser} />
+                  {res?.total != null && <Pagination {...res} onPage={setUserPage} />}
+                </div>
+              ) : (
+                <Empty>No matching users.</Empty>
+              );
+            }}
           </Loading>
         </Card>
       </div>
@@ -59,7 +131,14 @@ export default function AccessPage() {
         {(data) => <PermissionMatrix data={data} onSaved={onPermissionsSaved} />}
       </Loading>
 
-      <AuditLog state={audit} />
+      <AuditLog
+        state={audit}
+        q={auditQ}
+        onQ={(val) => { setAuditQ(val); setAuditPage(1); }}
+        allowed={auditAllowed}
+        onAllowed={(val) => { setAuditAllowed(val); setAuditPage(1); }}
+        onPage={setAuditPage}
+      />
     </Page>
   );
 }
@@ -291,35 +370,58 @@ const PermissionMatrix = memo(function PermissionMatrix({ data, onSaved }) {
   );
 });
 
-const AuditLog = memo(function AuditLog({ state }) {
+const AuditLog = memo(function AuditLog({ state, q, onQ, allowed, onAllowed, onPage }) {
   return (
-    <Card title="Audit log" actions={<Button variant="ghost" small onClick={state.reload}>Refresh</Button>}>
+    <Card
+      title="Audit log"
+      actions={
+        <div className="filter-bar">
+          <input
+            type="search"
+            placeholder="Search actor, action, target"
+            aria-label="Search audit log"
+            value={q}
+            onChange={(e) => onQ(e.target.value)}
+          />
+          <select value={allowed} onChange={(e) => onAllowed(e.target.value)} aria-label="Filter audit result">
+            <option value="">All results</option>
+            <option value="true">Allowed</option>
+            <option value="false">Denied</option>
+          </select>
+          <Button variant="ghost" small onClick={state.reload}>Refresh</Button>
+        </div>
+      }
+    >
       <Loading state={state}>
-        {(rows) =>
-          rows.length ? (
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Result</th></tr></thead>
-                <tbody>
-                  {rows.map((a) => (
-                    <tr key={a.id} className={!a.allowed ? 'highlight' : undefined}>
-                      <td className="small nowrap">{dateTime(a.created_at)}</td>
-                      <td className="small">
-                        {a.full_name ?? 'Anonymous'}{' '}
-                        {a.actor_role && <Badge tone={ROLE_TONE[a.actor_role] ?? 'neutral'}>{a.actor_role}</Badge>}
-                      </td>
-                      <td><strong>{a.action}</strong></td>
-                      <td className="small muted">{a.target ?? '—'}</td>
-                      <td><Badge tone={a.allowed ? 'success' : 'danger'}>{a.allowed ? 'Allowed' : 'Denied'}</Badge></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+        {(res) => {
+          const rows = res?.items ?? res ?? [];
+          return rows.length ? (
+            <div className="stack">
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Result</th></tr></thead>
+                  <tbody>
+                    {rows.map((a) => (
+                      <tr key={a.id} className={!a.allowed ? 'highlight' : undefined}>
+                        <td className="small nowrap">{dateTime(a.created_at)}</td>
+                        <td className="small">
+                          {a.full_name ?? 'Anonymous'}{' '}
+                          {a.actor_role && <Badge tone={ROLE_TONE[a.actor_role] ?? 'neutral'}>{a.actor_role}</Badge>}
+                        </td>
+                        <td><strong>{a.action}</strong></td>
+                        <td className="small muted">{a.target ?? '—'}</td>
+                        <td><Badge tone={a.allowed ? 'success' : 'danger'}>{a.allowed ? 'Allowed' : 'Denied'}</Badge></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {res?.total != null && <Pagination {...res} onPage={onPage} />}
             </div>
           ) : (
             <Empty>No audit events yet.</Empty>
-          )
-        }
+          );
+        }}
       </Loading>
     </Card>
   );

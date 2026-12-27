@@ -294,6 +294,42 @@ export class ErrorBoundary extends Component {
   }
 }
 
+export function Pagination({ page = 1, totalPages = 1, total = 0, pageSize = 20, onPage, onPageSize }) {
+  if (total === 0 && page === 1) return null;
+  const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
+  const to = Math.min(total, page * pageSize);
+  return (
+    <div className="pagination-bar">
+      <span className="muted small">
+        Showing {from}–{to} of {total}
+      </span>
+      <div className="row">
+        {onPageSize && (
+          <select
+            aria-label="Rows per page"
+            value={pageSize}
+            onChange={(e) => onPageSize(Number(e.target.value))}
+            className="pagination-size"
+          >
+            {[10, 15, 20, 50].map((n) => (
+              <option key={n} value={n}>{n} / page</option>
+            ))}
+          </select>
+        )}
+        <Button variant="ghost" small disabled={page <= 1} onClick={() => onPage(page - 1)}>
+          Prev
+        </Button>
+        <span className="small muted nowrap">
+          Page {page} of {Math.max(1, totalPages)}
+        </span>
+        <Button variant="ghost" small disabled={page >= totalPages} onClick={() => onPage(page + 1)}>
+          Next
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 // Wraps a form submit: busy flag, top-level error and per-field errors from the API.
 export function useSubmit(fn) {
   const [busy, setBusy] = useState(false);

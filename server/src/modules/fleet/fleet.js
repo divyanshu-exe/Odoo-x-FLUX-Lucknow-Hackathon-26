@@ -1,6 +1,7 @@
 import { query, withTransaction } from '../../db.js';
 import { badRequest, notFound } from '../../errors.js';
 import { queueMessage } from '../../notify.js';
+import { paginateArray, queryPaginated } from '../../pagination.js';
 import { getSchool } from '../../settings.js';
 import { addDays, istDateTime, todayIST } from '../../time.js';
 import { freeResource } from '../scheduling/service.js';
@@ -8,7 +9,8 @@ import { freeResource } from '../scheduling/service.js';
 const TODAY_IST = `(now() AT TIME ZONE 'Asia/Kolkata')::date`;
 const BLOCKING_PAPERS = ['INSURANCE', 'PUC']; // illegal to drive without these
 
-export async function overview() {
+export async function overview({ kind = null, paperStatus = null, blockedOnly = false, q = null, page, pageSize } = {}) {
+  const search = q?.trim() || null;
   const { rows } = await query(
     `SELECT v.id, v.code, v.reg_no, v.kind, v.odometer_km,
             COALESCE(json_agg(json_build_object('kind', d.kind, 'number', d.number, 'validTill', d.valid_till,
@@ -33,17 +35,27 @@ export async function overview() {
        FROM fuel_log f WHERE f.vehicle_id = v.id AND f.filled_at > now() - INTERVAL '90 days'
      ) fuel ON true
      WHERE v.active
+       AND ($1::text IS NULL OR v.kind = $1)
+       AND ($2::text IS NULL OR v.code ILIKE '%' || $2 || '%' OR v.reg_no ILIKE '%' || $2 || '%')
      GROUP BY v.id, fuel.km_per_litre, fuel.km_90d
-     ORDER BY v.kind, v.id`
+     ORDER BY v.kind, v.id`,
+    [kind, search]
   );
   const serviceDueBy = addDays(todayIST(), 14);
-  return rows.map((v) => ({
+  let vehicles = rows.map((v) => ({
     ...v,
     documents: v.documents.map((d) => ({ ...d, status: d.daysLeft < 0 ? 'EXPIRED' : d.daysLeft <= 30 ? 'DUE_SOON' : 'OK' })),
     serviceDue: v.next_service ? v.next_service.dueKm - v.odometer_km <= 500 || v.next_service.dueOn <= serviceDueBy : false,
     // breakdowns per 1,000 km over the last 90 days: shows which cars keep failing
     breakdownsPer1000Km: v.km_90d > 0 ? Number(((v.incidents_90d * 1000) / v.km_90d).toFixed(2)) : null,
   }));
+  if (paperStatus) {
+    vehicles = vehicles.filter((v) => v.documents.some((d) => d.status === paperStatus));
+  }
+  if (blockedOnly) {
+    vehicles = vehicles.filter((v) => Boolean(v.blocked_reason));
+  }
+  return paginateArray(vehicles, page, pageSize ?? 12);
 }
 
 // Breakdown or won't start: record it, move the vehicle's lessons to other
@@ -126,12 +138,19 @@ async function releaseHolds(db, vehicleId, reason) {
   );
 }
 
-export async function listIncidents() {
-  const { rows } = await query(
-    `SELECT i.*, v.code AS vehicle_code FROM incident i JOIN vehicle v ON v.id = i.vehicle_id
-     ORDER BY i.status = 'OPEN' DESC, i.reported_at DESC LIMIT 100`
-  );
-  return rows;
+export async function listIncidents({ status = null, kind = null, vehicleId = null, page, pageSize } = {}) {
+  return queryPaginated({
+    selectSql: 'SELECT i.*, v.code AS vehicle_code',
+    fromWhereSql: `FROM incident i
+                   JOIN vehicle v ON v.id = i.vehicle_id
+                   WHERE ($1::text IS NULL OR i.status = $1)
+                     AND ($2::text IS NULL OR i.kind = $2)
+                     AND ($3::bigint IS NULL OR i.vehicle_id = $3)`,
+    orderSql: "ORDER BY i.status = 'OPEN' DESC, i.reported_at DESC",
+    params: [status, kind, vehicleId],
+    page,
+    pageSize: pageSize ?? 15,
+  });
 }
 
 // Insurance and PUC: an expired paper blocks the vehicle (its lessons move to

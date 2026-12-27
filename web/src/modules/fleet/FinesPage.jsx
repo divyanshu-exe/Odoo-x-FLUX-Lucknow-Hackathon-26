@@ -1,15 +1,23 @@
 import { useState } from 'react';
 import { api } from '../../api.js';
 import { dateTime, label, rupees } from '../../format.js';
-import { Alert, Badge, Button, Card, ErrorBox, Loading, Page, useAsync, useSubmit } from '../../ui.jsx';
+import { Alert, Badge, Button, Card, Empty, ErrorBox, Loading, Page, Pagination, useAsync, useDebouncedValue, useSubmit } from '../../ui.jsx';
 
 // "Nobody knows who was driving it": paste the e-challan SMS, we find the lesson or trip.
 export default function FinesPage() {
-  const fines = useAsync((signal) => api.get('/fines', undefined, { signal }), []);
+  const [status, setStatus] = useState('');
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
+  const search = useDebouncedValue(q).trim();
+  const fines = useAsync(
+    (signal) => api.get('/fines', { status: status || undefined, q: search || undefined, page, pageSize: 15 }, { signal }),
+    [status, search, page]
+  );
   const [text, setText] = useState('');
   const [result, setResult] = useState(null);
   const read = useSubmit(async () => {
     setResult(await api.post('/fines/parse-sms', { text }));
+    setPage(1);
     fines.reload();
   });
 
@@ -32,27 +40,54 @@ export default function FinesPage() {
           </Alert>
         )}
       </Card>
-      <Card title="All fines">
+      <Card
+        title="All fines"
+        actions={
+          <div className="filter-bar">
+            <input
+              type="search"
+              placeholder="Search challan, vehicle, driver"
+              aria-label="Search fines"
+              value={q}
+              onChange={(e) => { setQ(e.target.value); setPage(1); }}
+            />
+            <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} aria-label="Filter fines by status">
+              <option value="">All statuses</option>
+              <option value="ASSIGNED">Assigned</option>
+              <option value="UNMATCHED">Unmatched</option>
+              <option value="PAID">Paid</option>
+            </select>
+          </div>
+        }
+      >
         <Loading state={fines}>
-          {(list) => (
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>When</th><th>Vehicle</th><th>Offence</th><th>Driver</th><th className="right">Amount</th><th>Status</th></tr></thead>
-                <tbody>
-                  {list.map((f) => (
-                    <tr key={f.id} className={f.status === 'UNMATCHED' ? 'highlight' : ''}>
-                      <td>{dateTime(f.offence_at)}</td>
-                      <td>{f.vehicle_code}</td>
-                      <td>{f.offence ?? '—'}<div className="muted small">{f.challan_no}</div></td>
-                      <td>{f.responsible_name ?? '—'}{f.learner_name && <div className="muted small">learner: {f.learner_name}</div>}</td>
-                      <td className="right">{rupees(f.amount_paise)}</td>
-                      <td><Badge tone={f.status === 'UNMATCHED' ? 'danger' : 'success'}>{label(f.status)}</Badge></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          {(res) => {
+            const list = res?.items ?? res ?? [];
+            return list.length ? (
+              <div className="stack">
+                <div className="table-wrap">
+                  <table>
+                    <thead><tr><th>When</th><th>Vehicle</th><th>Offence</th><th>Driver</th><th className="right">Amount</th><th>Status</th></tr></thead>
+                    <tbody>
+                      {list.map((f) => (
+                        <tr key={f.id} className={f.status === 'UNMATCHED' ? 'highlight' : ''}>
+                          <td>{dateTime(f.offence_at)}</td>
+                          <td>{f.vehicle_code}</td>
+                          <td>{f.offence ?? '—'}<div className="muted small">{f.challan_no}</div></td>
+                          <td>{f.responsible_name ?? '—'}{f.learner_name && <div className="muted small">learner: {f.learner_name}</div>}</td>
+                          <td className="right">{rupees(f.amount_paise)}</td>
+                          <td><Badge tone={f.status === 'UNMATCHED' ? 'danger' : 'success'}>{label(f.status)}</Badge></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {res?.total != null && <Pagination {...res} onPage={setPage} />}
+              </div>
+            ) : (
+              <Empty>No fines match.</Empty>
+            );
+          }}
         </Loading>
       </Card>
     </Page>

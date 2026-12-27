@@ -1,5 +1,6 @@
 import { query, withTransaction } from '../../db.js';
 import { badRequest, conflict, forbidden, notFound, unauthorized } from '../../errors.js';
+import { queryPaginated } from '../../pagination.js';
 import { signToken } from '../../tokens.js';
 import { loadUserWithPermissions, recordAudit, ROLES } from './middleware.js';
 import { hashPassword, verifyPassword } from './password.js';
@@ -132,19 +133,25 @@ export async function changePassword(actor, { currentPassword, newPassword, ip }
   return { ok: true };
 }
 
-export async function listUsers() {
-  const { rows } = await query(
-    `SELECT u.id, u.username, u.full_name, u.phone, u.email, u.role,
-            u.instructor_id, u.learner_id, u.is_active, u.last_login_at, u.created_at,
-            ip.full_name AS instructor_name, lp.full_name AS learner_name
-     FROM app_user u
-     LEFT JOIN instructor i ON i.id = u.instructor_id
-     LEFT JOIN person ip ON ip.id = i.person_id
-     LEFT JOIN learner ln ON ln.id = u.learner_id
-     LEFT JOIN person lp ON lp.id = ln.person_id
-     ORDER BY CASE u.role WHEN 'OWNER' THEN 1 WHEN 'STAFF' THEN 2 WHEN 'INSTRUCTOR' THEN 3 ELSE 4 END, u.full_name`
-  );
-  return rows;
+export async function listUsers({ role = null, isActive = null, q = null, page, pageSize } = {}) {
+  const search = q?.trim() || null;
+  return queryPaginated({
+    selectSql: `SELECT u.id, u.username, u.full_name, u.phone, u.email, u.role,
+                       u.instructor_id, u.learner_id, u.is_active, u.last_login_at, u.created_at,
+                       ip.full_name AS instructor_name, lp.full_name AS learner_name`,
+    fromWhereSql: `FROM app_user u
+                   LEFT JOIN instructor i ON i.id = u.instructor_id
+                   LEFT JOIN person ip ON ip.id = i.person_id
+                   LEFT JOIN learner ln ON ln.id = u.learner_id
+                   LEFT JOIN person lp ON lp.id = ln.person_id
+                   WHERE ($1::text IS NULL OR u.role = $1)
+                     AND ($2::boolean IS NULL OR u.is_active = $2)
+                     AND ($3::text IS NULL OR u.username ILIKE '%' || $3 || '%' OR u.full_name ILIKE '%' || $3 || '%' OR COALESCE(u.phone, '') LIKE '%' || $3 || '%')`,
+    orderSql: "ORDER BY CASE u.role WHEN 'OWNER' THEN 1 WHEN 'STAFF' THEN 2 WHEN 'INSTRUCTOR' THEN 3 ELSE 4 END, u.full_name",
+    params: [role, isActive, search],
+    page,
+    pageSize: pageSize ?? 15,
+  });
 }
 
 export async function listLinkableEntities() {
@@ -283,15 +290,34 @@ export async function setRolePermissions(actor, role, permissions, ip) {
   return { role, permissions: clean };
 }
 
-export async function listAuditLog(limit = 50) {
-  const { rows } = await query(
-    `SELECT a.id, a.action, a.target, a.allowed, a.actor_role, a.ip_address, a.meta, a.created_at,
-            u.username, u.full_name
-     FROM rbac_audit_log a
-     LEFT JOIN app_user u ON u.id = a.user_id
-     ORDER BY a.created_at DESC
-     LIMIT $1`,
-    [limit]
-  );
-  return rows;
+export async function listAuditLog({ allowed = null, action = null, q = null, limit = 50, page, pageSize } = {}) {
+  const search = q?.trim() || null;
+  if (!page) {
+    const { rows } = await query(
+      `SELECT a.id, a.action, a.target, a.allowed, a.actor_role, a.ip_address, a.meta, a.created_at,
+              u.username, u.full_name
+       FROM rbac_audit_log a
+       LEFT JOIN app_user u ON u.id = a.user_id
+       WHERE ($2::boolean IS NULL OR a.allowed = $2)
+         AND ($3::text IS NULL OR a.action = $3)
+         AND ($4::text IS NULL OR a.action ILIKE '%' || $4 || '%' OR COALESCE(a.target, '') ILIKE '%' || $4 || '%' OR COALESCE(u.username, '') ILIKE '%' || $4 || '%' OR COALESCE(u.full_name, '') ILIKE '%' || $4 || '%')
+       ORDER BY a.created_at DESC
+       LIMIT $1`,
+      [limit, allowed, action, search]
+    );
+    return rows;
+  }
+  return queryPaginated({
+    selectSql: `SELECT a.id, a.action, a.target, a.allowed, a.actor_role, a.ip_address, a.meta, a.created_at,
+                       u.username, u.full_name`,
+    fromWhereSql: `FROM rbac_audit_log a
+                   LEFT JOIN app_user u ON u.id = a.user_id
+                   WHERE ($1::boolean IS NULL OR a.allowed = $1)
+                     AND ($2::text IS NULL OR a.action = $2)
+                     AND ($3::text IS NULL OR a.action ILIKE '%' || $3 || '%' OR COALESCE(a.target, '') ILIKE '%' || $3 || '%' OR COALESCE(u.username, '') ILIKE '%' || $3 || '%' OR COALESCE(u.full_name, '') ILIKE '%' || $3 || '%')`,
+    orderSql: 'ORDER BY a.created_at DESC',
+    params: [allowed, action, search],
+    page,
+    pageSize: pageSize ?? 15,
+  });
 }

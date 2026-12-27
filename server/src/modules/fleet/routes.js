@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { HttpError, registerConstraintMessages } from '../../errors.js';
+import { paginationFields } from '../../pagination.js';
 import { signToken, verifyToken } from '../../tokens.js';
-import { id, isoDate, isoDateTime, paise, z } from '../../validate.js';
+import { id, isoDate, isoDateTime, paise, queryBool, z } from '../../validate.js';
 import { requirePermission } from '../rbac/middleware.js';
 import { dashboard } from './dashboard.js';
 import * as fines from './fines.js';
@@ -19,8 +20,30 @@ const vehicleId = (req) => id.parse(req.params.id);
 
 // ---------------------------------------------------------------- fleet
 
-router.get('/fleet/vehicles', requirePermission('fleet:read'), async (req, res) => res.json(await fleet.overview()));
-router.get('/fleet/incidents', requirePermission('fleet:read'), async (req, res) => res.json(await fleet.listIncidents()));
+router.get('/fleet/vehicles', requirePermission('fleet:read'), async (req, res) => {
+  const filters = z
+    .object({
+      kind: z.enum(['CAR', 'SCOOTER']).optional(),
+      paperStatus: z.enum(['EXPIRED', 'DUE_SOON', 'OK']).optional(),
+      blockedOnly: queryBool.default(false),
+      q: z.string().trim().max(40).optional(),
+      ...paginationFields,
+    })
+    .parse(req.query);
+  res.json(await fleet.overview(filters));
+});
+
+router.get('/fleet/incidents', requirePermission('fleet:read'), async (req, res) => {
+  const filters = z
+    .object({
+      status: z.enum(['OPEN', 'RESOLVED']).optional(),
+      kind: z.enum(['WONT_START', 'BREAKDOWN', 'ACCIDENT', 'DAMAGE']).optional(),
+      vehicleId: id.optional(),
+      ...paginationFields,
+    })
+    .parse(req.query);
+  res.json(await fleet.listIncidents(filters));
+});
 router.get('/fleet/trips/open', requirePermission('fleet:read'), async (req, res) => res.json(await fleet.openTrips()));
 
 router.post('/fleet/vehicles/:id/daily-check', requirePermission('fleet:check'), async (req, res) => {
@@ -102,7 +125,16 @@ router.post('/fleet/papers/check', requirePermission('fleet:manage'), async (req
 
 // ---------------------------------------------------------------- fines
 
-router.get('/fines', requirePermission('fines:manage'), async (req, res) => res.json(await fines.listFines()));
+router.get('/fines', requirePermission('fines:manage'), async (req, res) => {
+  const filters = z
+    .object({
+      status: z.enum(['ASSIGNED', 'UNMATCHED', 'PAID']).optional(),
+      q: z.string().trim().max(60).optional(),
+      ...paginationFields,
+    })
+    .parse(req.query);
+  res.json(await fines.listFines(filters));
+});
 router.get('/fines/sample-sms', requirePermission('fines:manage'), async (req, res) => res.json(await fines.sampleSms()));
 
 router.post('/fines/parse-sms', requirePermission('fines:manage'), async (req, res) => {
@@ -136,8 +168,15 @@ router.post('/webhooks/httpsms/sms', async (req, res) => {
 // ---------------------------------------------------------------- messages
 
 router.get('/messages', requirePermission('messages:manage'), async (req, res) => {
-  const { status } = z.object({ status: z.enum(['QUEUED', 'SENT', 'FAILED']).optional() }).parse(req.query);
-  res.json(await outbox.listMessages({ status }));
+  const filters = z
+    .object({
+      status: z.enum(['QUEUED', 'SENT', 'FAILED']).optional(),
+      lang: z.enum(['en', 'mr', 'hi']).optional(),
+      q: z.string().trim().max(80).optional(),
+      ...paginationFields,
+    })
+    .parse(req.query);
+  res.json(await outbox.listMessages(filters));
 });
 
 router.post('/messages/:id/sent', requirePermission('messages:manage'), async (req, res) => res.json(await outbox.markSent(id.parse(req.params.id))));

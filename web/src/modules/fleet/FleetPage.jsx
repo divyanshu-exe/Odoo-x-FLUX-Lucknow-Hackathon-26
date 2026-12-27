@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { date, dateTime, label, rupees, todayIST, addDays } from '../../format.js';
-import { Alert, Badge, Button, Card, ErrorBox, Loading, Page, useAsync, useSubmit } from '../../ui.jsx';
+import { Alert, Badge, Button, Card, Empty, ErrorBox, Loading, Page, Pagination, useAsync, useDebouncedValue, useSubmit } from '../../ui.jsx';
 
 const DOC_TONE = { EXPIRED: 'danger', DUE_SOON: 'warn', OK: 'success' };
 
@@ -10,8 +10,26 @@ const DOC_TONE = { EXPIRED: 'danger', DUE_SOON: 'warn', OK: 'success' };
 export default function FleetPage() {
   const { hasPermission } = useAuth();
   const canManageFleet = hasPermission('fleet:manage');
-  const vehicles = useAsync((signal) => api.get('/fleet/vehicles', undefined, { signal }), []);
-  const incidents = useAsync((signal) => api.get('/fleet/incidents', undefined, { signal }), []);
+  const [vehQ, setVehQ] = useState('');
+  const [vehKind, setVehKind] = useState('');
+  const [paperStatus, setPaperStatus] = useState('');
+  const [vehPage, setVehPage] = useState(1);
+  const [incStatus, setIncStatus] = useState('');
+  const [incPage, setIncPage] = useState(1);
+  const vehSearch = useDebouncedValue(vehQ).trim();
+  const vehicles = useAsync(
+    (signal) =>
+      api.get(
+        '/fleet/vehicles',
+        { q: vehSearch || undefined, kind: vehKind || undefined, paperStatus: paperStatus || undefined, page: vehPage, pageSize: 10 },
+        { signal }
+      ),
+    [vehSearch, vehKind, paperStatus, vehPage]
+  );
+  const incidents = useAsync(
+    (signal) => api.get('/fleet/incidents', { status: incStatus || undefined, page: incPage, pageSize: 10 }, { signal }),
+    [incStatus, incPage]
+  );
   const [checking, setChecking] = useState(null);
   const [notice, setNotice] = useState(null);
   const reload = () => { vehicles.reload(); incidents.reload(); };
@@ -55,69 +73,112 @@ export default function FleetPage() {
     <Page title="Fleet" subtitle="12 dual-control cars and 6 scooters: papers, services, fuel and breakdowns in one place.">
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
       {checking && <DailyCheck vehicle={checking} onClose={() => setChecking(null)} onDone={(r) => { showMoves(r); setChecking(null); reload(); }} />}
-      <Card title="Vehicles">
+      <Card
+        title="Vehicles"
+        actions={
+          <div className="filter-bar">
+            <input
+              type="search"
+              placeholder="Search code or reg no"
+              aria-label="Search vehicles"
+              value={vehQ}
+              onChange={(e) => { setVehQ(e.target.value); setVehPage(1); }}
+            />
+            <select value={vehKind} onChange={(e) => { setVehKind(e.target.value); setVehPage(1); }} aria-label="Filter by vehicle type">
+              <option value="">All types</option>
+              <option value="CAR">Cars</option>
+              <option value="SCOOTER">Scooters</option>
+            </select>
+            <select value={paperStatus} onChange={(e) => { setPaperStatus(e.target.value); setVehPage(1); }} aria-label="Filter by paper status">
+              <option value="">All papers</option>
+              <option value="EXPIRED">Expired papers</option>
+              <option value="DUE_SOON">Due soon</option>
+              <option value="OK">All OK</option>
+            </select>
+          </div>
+        }
+      >
         <Loading state={vehicles}>
-          {(list) => {
-            const avg = list.reduce((s, v) => s + (v.breakdownsPer1000Km ?? 0), 0) / list.length;
-            return (
-              <div className="table-wrap">
+          {(res) => {
+            const list = res?.items ?? res ?? [];
+            const avg = list.length ? list.reduce((s, v) => s + (v.breakdownsPer1000Km ?? 0), 0) / list.length : 0;
+            return list.length ? (
+              <div className="stack">
+                <div className="table-wrap">
+                  <table>
+                    <thead><tr><th>Vehicle</th><th>Papers</th><th>km/l</th><th>Breakdowns / 1,000 km</th><th>Service</th><th>Today</th><th /></tr></thead>
+                    <tbody>
+                      {list.map((v) => (
+                        <tr key={v.id} className={v.breakdownsPer1000Km > avg * 2 ? 'highlight' : ''}>
+                          <td><strong>{v.code}</strong><br /><span className="muted small">{v.reg_no} · {v.odometer_km.toLocaleString('en-IN')} km</span></td>
+                          <td>
+                            {v.documents.map((d) => (
+                              canManageFleet ? (
+                                <button key={d.kind} type="button" className={`badge badge-${DOC_TONE[d.status]}`} onClick={() => renew(v, d.kind)} title={`Renew ${d.kind}`}>
+                                  {d.kind} {d.status === 'OK' ? '' : d.daysLeft < 0 ? 'expired' : `${d.daysLeft}d`}
+                                </button>
+                              ) : (
+                                <Badge key={d.kind} tone={DOC_TONE[d.status]}>
+                                  {d.kind} {d.status === 'OK' ? '' : d.daysLeft < 0 ? 'expired' : `${d.daysLeft}d`}
+                                </Badge>
+                              )
+                            ))}
+                          </td>
+                          <td>{v.km_per_litre ?? '—'}</td>
+                          <td>{v.breakdownsPer1000Km ?? '—'} <span className="muted small">({v.incidents_90d} in 90 days)</span></td>
+                          <td>{v.serviceDue ? <Badge tone="warn">Due soon</Badge> : <Badge tone="success">OK</Badge>}</td>
+                          <td>
+                            {v.blocked_reason && <Badge tone="danger">{label(v.blocked_reason)}</Badge>}
+                            {v.last_check && <span className="small muted">check {v.last_check.passed ? 'OK' : 'failed'} {dateTime(v.last_check.at)}</span>}
+                          </td>
+                          <td className="right">
+                            <div className="row">
+                              <Button small variant="ghost" onClick={() => setChecking(v)}>Daily check</Button>
+                              <Button small variant="danger" onClick={() => breakdown(v)}>Breakdown</Button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {res?.total != null && <Pagination {...res} onPage={setVehPage} />}
+              </div>
+            ) : <Empty>No vehicles match.</Empty>;
+          }}
+        </Loading>
+      </Card>
+      <Card
+        title="Incidents"
+        actions={
+          <select value={incStatus} onChange={(e) => { setIncStatus(e.target.value); setIncPage(1); }} aria-label="Filter incidents">
+            <option value="">All statuses</option>
+            <option value="OPEN">Open</option>
+            <option value="RESOLVED">Resolved</option>
+          </select>
+        }
+      >
+        <Loading state={incidents}>
+          {(res) => {
+            const list = res?.items ?? res ?? [];
+            return list.length ? (
+              <div className="stack">
                 <table>
-                  <thead><tr><th>Vehicle</th><th>Papers</th><th>km/l</th><th>Breakdowns / 1,000 km</th><th>Service</th><th>Today</th><th /></tr></thead>
                   <tbody>
-                    {list.map((v) => (
-                      <tr key={v.id} className={v.breakdownsPer1000Km > avg * 2 ? 'highlight' : ''}>
-                        <td><strong>{v.code}</strong><br /><span className="muted small">{v.reg_no} · {v.odometer_km.toLocaleString('en-IN')} km</span></td>
-                        <td>
-                          {v.documents.map((d) => (
-                            canManageFleet ? (
-                              <button key={d.kind} type="button" className={`badge badge-${DOC_TONE[d.status]}`} onClick={() => renew(v, d.kind)} title={`Renew ${d.kind}`}>
-                                {d.kind} {d.status === 'OK' ? '' : d.daysLeft < 0 ? 'expired' : `${d.daysLeft}d`}
-                              </button>
-                            ) : (
-                              <Badge key={d.kind} tone={DOC_TONE[d.status]}>
-                                {d.kind} {d.status === 'OK' ? '' : d.daysLeft < 0 ? 'expired' : `${d.daysLeft}d`}
-                              </Badge>
-                            )
-                          ))}
-                        </td>
-                        <td>{v.km_per_litre ?? '—'}</td>
-                        <td>{v.breakdownsPer1000Km ?? '—'} <span className="muted small">({v.incidents_90d} in 90 days)</span></td>
-                        <td>{v.serviceDue ? <Badge tone="warn">Due soon</Badge> : <Badge tone="success">OK</Badge>}</td>
-                        <td>
-                          {v.blocked_reason && <Badge tone="danger">{label(v.blocked_reason)}</Badge>}
-                          {v.last_check && <span className="small muted">check {v.last_check.passed ? 'OK' : 'failed'} {dateTime(v.last_check.at)}</span>}
-                        </td>
-                        <td className="right">
-                          <div className="row">
-                            <Button small variant="ghost" onClick={() => setChecking(v)}>Daily check</Button>
-                            <Button small variant="danger" onClick={() => breakdown(v)}>Breakdown</Button>
-                          </div>
-                        </td>
+                    {list.map((i) => (
+                      <tr key={i.id}>
+                        <td>{date(i.reported_at)}</td>
+                        <td><strong>{i.vehicle_code}</strong> · {label(i.kind)}<div className="muted small">{i.notes}</div></td>
+                        <td>{i.lessons_moved + i.lessons_cancelled > 0 && `${i.lessons_moved} moved, ${i.lessons_cancelled} cancelled`}</td>
+                        <td>{i.status === 'OPEN' ? (canManageFleet ? <Button small onClick={() => resolve(i)}>Mark fixed</Button> : <Badge tone="warn">Open</Badge>) : <span className="small">{rupees(i.cost_paise)}</span>}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+                {res?.total != null && <Pagination {...res} onPage={setIncPage} />}
               </div>
-            );
+            ) : <Empty>No incidents match.</Empty>;
           }}
-        </Loading>
-      </Card>
-      <Card title="Incidents">
-        <Loading state={incidents}>
-          {(list) => (
-            <table>
-              <tbody>
-                {list.slice(0, 15).map((i) => (
-                  <tr key={i.id}>
-                    <td>{date(i.reported_at)}</td>
-                    <td><strong>{i.vehicle_code}</strong> · {label(i.kind)}<div className="muted small">{i.notes}</div></td>
-                    <td>{i.lessons_moved + i.lessons_cancelled > 0 && `${i.lessons_moved} moved, ${i.lessons_cancelled} cancelled`}</td>
-                    <td>{i.status === 'OPEN' ? (canManageFleet ? <Button small onClick={() => resolve(i)}>Mark fixed</Button> : <Badge tone="warn">Open</Badge>) : <span className="small">{rupees(i.cost_paise)}</span>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
         </Loading>
       </Card>
     </Page>

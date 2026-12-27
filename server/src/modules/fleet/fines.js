@@ -1,5 +1,6 @@
 import { query, withTransaction } from '../../db.js';
 import { badRequest, notFound } from '../../errors.js';
+import { queryPaginated } from '../../pagination.js';
 
 const smsDateParts = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -92,16 +93,26 @@ export async function addFine({ regNo, vehicleId, challanNo, amountPaise, offenc
   });
 }
 
-export async function listFines() {
-  const { rows } = await query(
-    `SELECT f.*, v.code AS vehicle_code, rp.full_name AS responsible_name, lp.full_name AS learner_name
-     FROM traffic_fine f
-     JOIN vehicle v ON v.id = f.vehicle_id
-     LEFT JOIN person rp ON rp.id = f.responsible_person_id
-     LEFT JOIN person lp ON lp.id = f.learner_person_id
-     ORDER BY f.offence_at DESC`
-  );
-  return rows;
+export async function listFines({ status = null, q = null, page, pageSize } = {}) {
+  const search = q?.trim() || null;
+  return queryPaginated({
+    selectSql: 'SELECT f.*, v.code AS vehicle_code, rp.full_name AS responsible_name, lp.full_name AS learner_name',
+    fromWhereSql: `FROM traffic_fine f
+                   JOIN vehicle v ON v.id = f.vehicle_id
+                   LEFT JOIN person rp ON rp.id = f.responsible_person_id
+                   LEFT JOIN person lp ON lp.id = f.learner_person_id
+                   WHERE ($1::text IS NULL OR f.status = $1)
+                     AND ($2::text IS NULL
+                          OR f.challan_no ILIKE '%' || $2 || '%'
+                          OR v.code ILIKE '%' || $2 || '%'
+                          OR COALESCE(f.offence, '') ILIKE '%' || $2 || '%'
+                          OR COALESCE(rp.full_name, '') ILIKE '%' || $2 || '%'
+                          OR COALESCE(lp.full_name, '') ILIKE '%' || $2 || '%')`,
+    orderSql: 'ORDER BY f.offence_at DESC',
+    params: [status, search],
+    page,
+    pageSize: pageSize ?? 15,
+  });
 }
 
 // A realistic SMS for the demo, pointing at a real past lesson on Car 3.

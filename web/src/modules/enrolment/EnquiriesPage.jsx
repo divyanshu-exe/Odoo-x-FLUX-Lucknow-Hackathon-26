@@ -1,8 +1,8 @@
-import { memo, useCallback, useMemo, useState } from 'react';
+import { memo, useCallback, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../api.js';
 import { addDays, dateTime, istIso, label, todayIST } from '../../format.js';
-import { Alert, Badge, Button, Card, Empty, ErrorBox, Field, Loading, Page, useAsync, useSubmit } from '../../ui.jsx';
+import { Alert, Badge, Button, Card, Empty, ErrorBox, Field, Loading, Page, Pagination, useAsync, useDebouncedValue, useSubmit } from '../../ui.jsx';
 
 const EMPTY = {
   fullName: '', phone: '', lang: 'en', source: 'CALL', vehicleWanted: 'CAR', hasLl: false, llNumber: '',
@@ -21,13 +21,34 @@ const TRIAL_TIMES = Array.from({ length: (19 * 60 + 15 - 6 * 60) / 15 + 1 }, (_,
 
 export default function EnquiriesPage() {
   const [filter, setFilter] = useState('open');
+  const [source, setSource] = useState('');
+  const [vehicleWanted, setVehicleWanted] = useState('');
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
+  const search = useDebouncedValue(q).trim();
   const [notice, setNotice] = useState(null);
   const [trialFor, setTrialFor] = useState(null);
-  const list = useAsync((signal) => api.get('/enquiries', filter === 'overdue' ? { overdue: true } : {}, { signal }), [filter]);
+  const list = useAsync(
+    (signal) =>
+      api.get(
+        '/enquiries',
+        {
+          ...(filter === 'open' ? { stageGroup: 'OPEN' } : filter === 'closed' ? { stageGroup: 'CLOSED' } : filter === 'overdue' ? { overdue: true } : {}),
+          source: source || undefined,
+          vehicleWanted: vehicleWanted || undefined,
+          q: search || undefined,
+          page,
+          pageSize: 15,
+        },
+        { signal }
+      ),
+    [filter, source, vehicleWanted, search, page]
+  );
   const { reload } = list;
 
   const onCreated = useCallback((e) => {
     setNotice({ tone: 'success', text: `Enquiry E-${e.id} saved. Acknowledgement SMS queued. Follow up by ${dateTime(e.next_followup_at)}.` });
+    setPage(1);
     reload();
   }, [reload]);
 
@@ -41,11 +62,6 @@ export default function EnquiriesPage() {
     }
   }, [reload]);
 
-  const shown = useMemo(
-    () => (list.data ?? []).filter((e) => (filter === 'open' ? !CLOSED.includes(e.stage) : filter === 'closed' ? CLOSED.includes(e.stage) : true)),
-    [list.data, filter]
-  );
-
   return (
     <Page title="Enquiries" subtitle="Calls, missed calls, walk-ins and WhatsApp in one list. Nothing gets forgotten.">
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
@@ -54,16 +70,46 @@ export default function EnquiriesPage() {
       <Card
         title="Follow-ups"
         actions={
-          <select value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Show">
-            <option value="open">Open</option>
-            <option value="overdue">Overdue only</option>
-            <option value="closed">Enrolled or lost</option>
-            <option value="all">All</option>
-          </select>
+          <div className="filter-bar">
+            <input
+              type="search"
+              placeholder="Search name or phone"
+              aria-label="Search enquiries"
+              value={q}
+              onChange={(e) => { setQ(e.target.value); setPage(1); }}
+            />
+            <select value={source} onChange={(e) => { setSource(e.target.value); setPage(1); }} aria-label="Filter by source">
+              <option value="">All sources</option>
+              {['CALL', 'MISSED_CALL', 'WALK_IN', 'WHATSAPP', 'WEB', 'REFERRAL'].map((s) => (
+                <option key={s} value={s}>{label(s)}</option>
+              ))}
+            </select>
+            <select value={vehicleWanted} onChange={(e) => { setVehicleWanted(e.target.value); setPage(1); }} aria-label="Filter by vehicle">
+              <option value="">All vehicles</option>
+              <option value="CAR">Car</option>
+              <option value="SCOOTER">Scooter</option>
+            </select>
+            <select value={filter} onChange={(e) => { setFilter(e.target.value); setPage(1); }} aria-label="Show">
+              <option value="open">Open</option>
+              <option value="overdue">Overdue only</option>
+              <option value="closed">Enrolled or lost</option>
+              <option value="all">All</option>
+            </select>
+          </div>
         }
       >
         <Loading state={list}>
-          {() => (shown.length ? <FollowUps rows={shown} onUpdate={update} onTrial={setTrialFor} /> : <Empty>Nothing here.</Empty>)}
+          {(res) => {
+            const rows = res?.items ?? res ?? [];
+            return rows.length ? (
+              <div className="stack">
+                <FollowUps rows={rows} onUpdate={update} onTrial={setTrialFor} />
+                {res?.total != null && <Pagination {...res} onPage={setPage} />}
+              </div>
+            ) : (
+              <Empty>Nothing here.</Empty>
+            );
+          }}
         </Loading>
       </Card>
 
