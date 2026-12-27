@@ -11,7 +11,6 @@ export const DAY = 24 * HOUR;
 const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
 const timeFormat = new Intl.DateTimeFormat('en-IN', { timeZone: TZ, hour: 'numeric', minute: '2-digit' });
 const dateFormat = new Intl.DateTimeFormat('en-IN', { timeZone: TZ, day: 'numeric', month: 'short', year: 'numeric' });
-const shortDateFormat = new Intl.DateTimeFormat('en-IN', { timeZone: TZ, day: 'numeric', month: 'short' });
 const monthFormat = new Intl.DateTimeFormat('en-IN', { timeZone: TZ, month: 'short' });
 const weekdayFormat = new Intl.DateTimeFormat('en-IN', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short' });
 const longDateFormat = new Intl.DateTimeFormat('en-IN', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -23,8 +22,6 @@ const toDate = (value) => (typeof value === 'string' && value.length === 10 ? ne
 export const time = (value) => timeFormat.format(toDate(value));
 
 export const date = (value) => dateFormat.format(toDate(value));
-
-export const shortDate = (value) => shortDateFormat.format(toDate(value));
 
 export const monthName = (value) => monthFormat.format(toDate(value));
 

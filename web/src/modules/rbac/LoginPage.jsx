@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { ROLE_HOME, useAuth } from '../../auth.jsx';
+import { useAuth } from '../../auth.jsx';
 import Icon from '../../icons.jsx';
 import { Alert, Badge, BrandMark, Button, ErrorBox, Field, PasswordInput, useSubmit } from '../../ui.jsx';
 
@@ -71,7 +71,8 @@ const AUDIENCES = {
   },
 };
 
-// Addresses that only show a sign-in form; after signing in they go to the role's home.
+// Addresses that only show a sign-in form; after signing in they go to "/", the
+// home page of the role's own portal (see App.jsx).
 const SIGN_IN_PATHS = ['/', '/login', '/staff', '/staff/login'];
 
 export default function LoginPage({ audience = 'student', onSwitchAudience, notice }) {
@@ -89,20 +90,20 @@ export default function LoginPage({ audience = 'student', onSwitchAudience, noti
 
   const portal = portals.find((p) => p.role === role) ?? portals[0];
 
-  function goToRoleHome(loggedInUser) {
+  function goToRoleHome() {
     if (SIGN_IN_PATHS.includes(location.pathname)) {
-      navigate(ROLE_HOME[loggedInUser.role] ?? '/', { replace: true });
+      navigate('/', { replace: true });
     }
   }
 
   const submitLogin = useSubmit(async (idVal = identifier, pwVal = password, expectedRole = role) => {
-    const loggedInUser = await login(idVal, pwVal, expectedRole);
-    goToRoleHome(loggedInUser);
+    await login(idVal, pwVal, expectedRole);
+    goToRoleHome();
   });
 
   const submitActivate = useSubmit(async () => {
-    const loggedInUser = await activateLearner(act);
-    goToRoleHome(loggedInUser);
+    await activateLearner(act);
+    goToRoleHome();
   });
 
   function switchRole(nextRole) {
